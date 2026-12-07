@@ -251,6 +251,14 @@ class SetupActivity : ComponentActivity() {
     private fun Ready() {
         val pop = remember { Animatable(0.4f) }
         LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+        // "Connected to ..." follows the computer coming and going: looked at
+        // again every 2 s, only while this screen is open
+        LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(2000)
+                tick++
+            }
+        }
         val name = KiteService.computerName
         Page(
             content = {
