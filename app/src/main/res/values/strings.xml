@@ -2,4 +2,21 @@
 <resources>
     <string name="app_name">KiteOS Phone companion</string>
     <string name="awake_text">This phone\'s apps are open on your KiteOS computer.\n\nPress Back to use the phone here.</string>
+    <string name="setup_label">KiteOS Phone</string>
+    <string name="setup_title">Connect to your KiteOS computer</string>
+    <string name="setup_status_no_developer">○  Developer options are off</string>
+    <string name="setup_status_off">○  Wireless debugging is off</string>
+    <string name="setup_status_on">●  Wireless debugging is on</string>
+    <string name="setup_status_unknown">Turn Wireless debugging on as below.</string>
+    <string name="setup_intro_17">Your KiteOS computer opens this phone\'s apps over Wireless debugging. On Android 17 it comes back by itself on Wi-Fi networks you trust, so you only set it up once.</string>
+    <string name="setup_intro_old">Your KiteOS computer opens this phone\'s apps over Wireless debugging. This version of Android does not switch it on by itself: it goes off after a restart and when you change Wi-Fi, and you switch it on again by hand.</string>
+    <string name="setup_step_developer">Turn on Developer options: in Settings › About phone, tap Build number seven times (on some phones it is under Software information). Enter your PIN if asked.</string>
+    <string name="setup_open_about">Open About phone</string>
+    <string name="setup_step_wireless">Turn on Wireless debugging: Settings › System › Developer options › Wireless debugging. The phone and the computer must be on the same Wi-Fi network.</string>
+    <string name="setup_open_developer">Open Developer options</string>
+    <string name="setup_step_pair">Pair once: on the computer open Phone › Pair a phone; on the phone tap Wireless debugging › Pair device with QR code and scan the code on the computer\'s screen.</string>
+    <string name="setup_step_trust">When the phone asks, choose Always allow on this network. From then on the phone reconnects whenever both are on that network.</string>
+    <string name="setup_step_tile">Make it one tap: in Developer options › Quick settings developer tiles, switch on Wireless debugging. A Wireless debugging tile then appears when you edit Quick Settings; add it.</string>
+    <string name="setup_step_again">After a restart or a new Wi-Fi network: pull down Quick Settings and tap Wireless debugging (or switch it on in Developer options). The computer finds the phone again by itself; there is no need to pair again.</string>
+    <string name="setup_usb">With a USB cable instead: turn on USB debugging in Developer options and tap Allow when the phone asks. Nothing else is needed.</string>
 </resources>

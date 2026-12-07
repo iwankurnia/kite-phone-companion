@@ -2,8 +2,9 @@
 <!-- KiteOS Phone companion: lists this phone's apps with their icons for a
      KiteOS computer it is paired with, and keeps the phone awake while its
      apps are open there (AwakeActivity). No internet, nothing running when
-     not in use: the provider and the activity answer only adb's shell, which
-     holds DUMP (no ordinary app can). -->
+     not in use: the provider and AwakeActivity answer only adb's shell, which
+     holds DUMP (no ordinary app can). SetupActivity is the one screen in the
+     phone's app list: how to turn Wireless debugging on. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -25,6 +26,17 @@
             android:readPermission="android.permission.DUMP"
             android:writePermission="android.permission.DUMP"
             tools:ignore="ExportedContentProvider" />
+
+        <activity
+            android:name=".SetupActivity"
+            android:exported="true"
+            android:label="@string/setup_label"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".AwakeActivity"
