@@ -9,6 +9,16 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntOffset
+import kotlin.random.Random
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -68,9 +78,11 @@ import java.util.Locale
  * phone apps keep working.
  *
  * Not a security lock (owner's choice, 2026-12-07): it keeps the phone from
- * being used by accident. Back does nothing; touching and holding the pill
- * for a second unlocks it (it fills while held). Android's own lock screen,
- * if the phone was locked before, is still underneath.
+ * being used by accident. It is black until tapped (no AMOLED burn-in,
+ * owner 2026-12-08); a tap shows it for a few seconds. Back does nothing;
+ * touching and holding the pill for a second unlocks it (it fills while
+ * held). Android's own lock screen, if the phone was locked before, is still
+ * underneath.
  */
 class LockActivity : ComponentActivity() {
 
@@ -122,55 +134,83 @@ class LockActivity : ComponentActivity() {
 }
 
 private val Soft = Color(0xFFE6E6EA)
+private const val SHOW_MS = 8000L
+private const val SHIFT_PX = 24
 
+/**
+ * Shown when it appears, then black: on an AMOLED screen black pixels are
+ * off, so nothing burns in and it costs next to nothing. A tap shows the
+ * clock, the kite and the unlock pill again for SHOW_MS (each tap starts it
+ * again), a few pixels off from last time, then it fades back to black.
+ */
 @Composable
 private fun Lock(onUnlock: () -> Unit) {
     val context = LocalContext.current
-    // the clock moves on at each new minute: one wake-up a minute
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(60_000 - value % 60_000)
+    // times shown: it starts shown (owner, 2026-12-08), then fades to black; each tap shows it again
+    var shows by remember { mutableIntStateOf(1) }
+    var visible by remember { mutableStateOf(false) }
+    val shift = remember(shows) {
+        if (shows == 0) IntOffset.Zero
+        else IntOffset(Random.nextInt(-SHIFT_PX, SHIFT_PX + 1), Random.nextInt(-SHIFT_PX, SHIFT_PX + 1))
+    }
+    LaunchedEffect(shows) {
+        if (shows > 0) {
+            visible = true
+            delay(SHOW_MS)
+            visible = false
         }
     }
-    val time = DateFormat.getTimeFormat(context).format(Date(now))
-    val date = SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date(now))
-    val name = KiteService.computerName
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing),
+        Modifier.fillMaxSize().background(Color.Black)
+            .pointerInput(Unit) { detectTapGestures(onTap = { shows++ }) }
+            .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(top = 96.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(time, color = Soft, style = TextStyle(fontSize = 84.sp, fontWeight = FontWeight.Light))
-            Text(date, color = Soft.copy(alpha = 0.75f), style = TextStyle(fontSize = 18.sp))
+        AnimatedVisibility(visible, enter = fadeIn(tween(250)), exit = fadeOut(tween(600)),
+            modifier = Modifier.fillMaxSize().offset { shift }) {
+            // the clock moves on at each new minute, and only while shown
+            val now by produceState(System.currentTimeMillis()) {
+                while (true) {
+                    value = System.currentTimeMillis()
+                    delay(60_000 - value % 60_000)
+                }
+            }
+            val time = DateFormat.getTimeFormat(context).format(Date(now))
+            val date = SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date(now))
+            val name = KiteService.computerName
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 96.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(time, color = Soft, style = TextStyle(fontSize = 84.sp, fontWeight = FontWeight.Light))
+                    Text(date, color = Soft.copy(alpha = 0.75f), style = TextStyle(fontSize = 18.sp))
+                }
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(
+                        painterResource(R.drawable.ic_tile), null, Modifier.size(64.dp),
+                        colorFilter = ColorFilter.tint(Soft.copy(alpha = 0.8f)),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        if (name.isBlank()) stringResource(R.string.lock_connected)
+                        else stringResource(R.string.lock_connected_to, name),
+                        color = Soft.copy(alpha = 0.75f), style = TextStyle(fontSize = 16.sp),
+                    )
+                }
+                HoldToUnlock(
+                    onUnlock = onUnlock,
+                    onHolding = { shows++ },        // holding keeps it shown
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp)
+                        .fillMaxWidth(0.78f).height(64.dp),
+                )
+            }
         }
-        Column(
-            Modifier.align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Image(
-                painterResource(R.drawable.ic_tile), null, Modifier.size(64.dp),
-                colorFilter = ColorFilter.tint(Soft.copy(alpha = 0.8f)),
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                if (name.isBlank()) stringResource(R.string.lock_connected)
-                else stringResource(R.string.lock_connected_to, name),
-                color = Soft.copy(alpha = 0.75f), style = TextStyle(fontSize = 16.sp),
-            )
-        }
-        HoldToUnlock(
-            onUnlock,
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp).fillMaxWidth(0.78f).height(64.dp),
-        )
     }
 }
 
 @Composable
-private fun HoldToUnlock(onUnlock: () -> Unit, modifier: Modifier) {
+private fun HoldToUnlock(onUnlock: () -> Unit, onHolding: () -> Unit, modifier: Modifier) {
     val fill = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     Box(
@@ -179,6 +219,7 @@ private fun HoldToUnlock(onUnlock: () -> Unit, modifier: Modifier) {
             .border(1.dp, Soft.copy(alpha = 0.35f), CircleShape)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
+                    onHolding()
                     val filling = scope.launch {
                         fill.animateTo(1f, tween(LockActivity.HOLD_MS, easing = LinearEasing))
                         onUnlock()

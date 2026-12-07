@@ -70,7 +70,22 @@ class KiteService : AccessibilityService() {
             registerReceiver(signals, filter, PERMISSION, null)
         }
         watchWifi()
+        watchWirelessDebugging()
         AutoConnect.restore(this)
+    }
+
+    /** Wireless debugging switched off (by hand, or Android on a Wi-Fi
+     * change): the computer cannot be connected over Wi-Fi any more, so the
+     * lock closes at once rather than when the computer's word lapses. */
+    private val debugging = object : android.database.ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            if (!AutoConnect.wirelessOn(this@KiteService)) disconnected()
+        }
+    }
+
+    private fun watchWirelessDebugging() {
+        contentResolver.registerContentObserver(
+            Settings.Global.getUriFor("adb_wifi_enabled"), false, debugging)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -84,6 +99,7 @@ class KiteService : AccessibilityService() {
     override fun onDestroy() {
         running = false
         handler.removeCallbacksAndMessages(null)
+        contentResolver.unregisterContentObserver(debugging)
         try { unregisterReceiver(signals) } catch (e: IllegalArgumentException) {}
         wifiCallback?.let {
             try {
@@ -165,7 +181,7 @@ class KiteService : AccessibilityService() {
         const val ACTION_CONNECTED = "org.kiteos.phone.companion.CONNECTED"
         const val ACTION_DISCONNECTED = "org.kiteos.phone.companion.DISCONNECTED"
         const val PERMISSION = "android.permission.DUMP"
-        const val DEFAULT_FOR = 150
+        const val DEFAULT_FOR = 75
         const val MIN_IDLE = 10_000L
         const val BEFORE_TIMEOUT = 5_000L
 
