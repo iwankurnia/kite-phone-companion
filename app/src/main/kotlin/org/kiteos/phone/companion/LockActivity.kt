@@ -5,6 +5,9 @@ import android.os.Bundle
 import android.text.format.DateFormat
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -101,6 +104,25 @@ class LockActivity : ComponentActivity() {
             BackHandler(enabled = true) {}            // Back does nothing here
             Lock(onUnlock = { finish() })
         }
+        fullScreen()
+    }
+
+    /** Full screen: no status bar, no navigation handle, the camera cutout
+     * used too, so the whole panel is black (their icons would burn in).
+     * A swipe from an edge shows the bars for a moment; they hide again. */
+    private fun fullScreen() {
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) fullScreen()
     }
 
     override fun onResume() {
