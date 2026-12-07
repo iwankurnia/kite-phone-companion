@@ -79,7 +79,14 @@ class KiteService : AccessibilityService() {
      * lock closes at once rather than when the computer's word lapses. */
     private val debugging = object : android.database.ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
-            if (!AutoConnect.wirelessOn(this@KiteService)) disconnected()
+            if (AutoConnect.wirelessOn(this@KiteService)) return
+            disconnected()
+            // With the KiteOS tile on, Wireless debugging stays on while the
+            // phone is on Wi-Fi, whatever switched it off (owner, 2026-12-08:
+            // it went off with the phone still on the same network); the
+            // tile is the way to switch it off. A moment's wait lets Android
+            // finish switching it off before it is switched on again.
+            handler.postDelayed({ AutoConnect.keepOn(this@KiteService) }, 2000)
         }
     }
 

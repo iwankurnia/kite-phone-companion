@@ -69,6 +69,12 @@ object AutoConnect {
     }
 
     /** The phone joined Wi-Fi (WifiReceiver). */
+    /** Wireless debugging went off: on again if the tile is on and the
+     * phone is still on Wi-Fi (off for good with Wi-Fi gone). */
+    fun keepOn(context: Context) {
+        if (isOn(context) && onWifi(context)) wireless(context, true)
+    }
+
     fun onWifiJoined(context: Context) {
         if (isOn(context)) wireless(context, true) else stopListening(context)
     }
