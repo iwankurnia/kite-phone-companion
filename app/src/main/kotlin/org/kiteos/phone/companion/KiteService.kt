@@ -18,6 +18,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.accessibilityservice.GestureDescription
+import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -122,14 +123,24 @@ class KiteService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (code != KeyEvent.KEYCODE_DPAD_UP && code != KeyEvent.KEYCODE_DPAD_DOWN) return false
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            Log.i(TAG, "key $code streaming=$isStreaming connected=${isConnected()} meta=${event.metaState}")
+        }
         if (!isStreaming || !isConnected() || event.metaState and KEY_META != 0) return false
-        val window = focusedComputerWindow() ?: return false
+        val window = focusedComputerWindow()
+        if (window == null) {
+            if (event.action == KeyEvent.ACTION_DOWN) Log.i(TAG, "no focused window on a computer display")
+            return false
+        }
         val focus = try {
             window.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         } catch (e: RuntimeException) {
             null
         }
-        if (focus?.isEditable == true) return false               // typing: the keys move the cursor
+        if (focus?.isEditable == true) {
+            if (event.action == KeyEvent.ACTION_DOWN) Log.i(TAG, "text field: key passed on")
+            return false                                          // typing: the keys move the cursor
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             val now = SystemClock.uptimeMillis()
             if (now - lastSwipe >= SWIPE_EVERY_MS) {
@@ -164,7 +175,8 @@ class KiteService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, 0, SWIPE_MS))
             .setDisplayId(window.displayId)
             .build()
-        dispatchGesture(gesture, null, null)
+        val ok = dispatchGesture(gesture, null, null)
+        Log.i(TAG, "swipe ${if (next) "next" else "previous"} on display ${window.displayId}: $ok")
     }
 
     override fun onDestroy() {
@@ -290,6 +302,7 @@ class KiteService : AccessibilityService() {
         const val DEFAULT_FOR = 75
         const val MIN_IDLE = 10_000L
         const val BEFORE_TIMEOUT = 5_000L
+        const val TAG = "KiteService"
         const val SWIPE_MS = 180L
         const val SWIPE_EVERY_MS = 300L
         const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
