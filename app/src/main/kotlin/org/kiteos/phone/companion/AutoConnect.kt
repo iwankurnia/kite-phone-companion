@@ -79,9 +79,12 @@ object AutoConnect {
             listen(context)
             open(context)
         } else {
+            // the tile off (owner, 2026-12-08): USB and Wireless debugging
+            // off, and nothing switches them on by itself until it is on again
             stopListening(context)
             prefs(context).edit().putBoolean(KEY_WANTED, false).apply()
             wireless(context, false)
+            setGlobal(context, ADB_ENABLED, false)
         }
     }
 
