@@ -8,6 +8,9 @@ import android.service.quicksettings.TileService
 
 /**
  * The "KiteOS" Quick Settings tile: auto-connect on or off (AutoConnect).
+ * On, debugging is open only on demand: a tap while it rests opens it now
+ * (for a computer on a network not remembered yet); a tap while it is open
+ * switches auto-connect off.
  * Before a KiteOS computer has paired and granted the permission, the tile
  * says so and opens the setup guide instead.
  */
@@ -24,7 +27,11 @@ class KiteTile : TileService() {
             openGuide()
             return
         }
-        AutoConnect.set(this, !AutoConnect.isOn(this))
+        when {
+            !AutoConnect.isOn(this) -> AutoConnect.set(this, true)
+            !AutoConnect.wanted(this) -> AutoConnect.open(this)
+            else -> AutoConnect.set(this, false)
+        }
         show()
     }
 
@@ -37,7 +44,8 @@ class KiteTile : TileService() {
         tile.subtitle = getString(
             when {
                 !allowed -> R.string.tile_pair_first
-                on -> R.string.tile_on
+                on && AutoConnect.wanted(this) -> R.string.tile_on
+                on -> R.string.tile_resting
                 else -> R.string.tile_off
             }
         )

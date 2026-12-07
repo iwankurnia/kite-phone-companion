@@ -43,8 +43,14 @@ import android.view.accessibility.AccessibilityWindowInfo
  *    minute and lapsing after the time it gives; Wi-Fi going away or a
  *    DISCONNECTED broadcast end it at once.
  *
+ * 4. Debugging on demand (AutoConnect): opened on a remembered Wi-Fi, a
+ *    computer's USB cable or the tile, and closed when no computer comes
+ *    within OPEN_FOR_MS or LET_GO_MS after it let go (one delayed check),
+ *    or with neither Wi-Fi nor the cable.
+ *
  * No timer runs while no computer is connected; while one is, one delayed
- * check waits for the quiet spell and is moved on by each event.
+ * check waits for the quiet spell and is moved on by each event. While
+ * debugging is open with no computer, one delayed check waits to close it.
  */
 class KiteService : AccessibilityService() {
 
@@ -53,6 +59,34 @@ class KiteService : AccessibilityService() {
     private val idleCheck = Runnable { checkIdle() }
     private val lapse = Runnable { disconnected() }
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastNetworkKey: String? = null
+
+    /** Debugging open and no computer: close it (AutoConnect). */
+    private val closeCheck = Runnable {
+        if (!isConnected() && AutoConnect.wanted(this)) AutoConnect.close(this)
+    }
+
+    private fun closeLater(ms: Long) {
+        handler.removeCallbacks(closeCheck)
+        if (AutoConnect.wanted(this)) handler.postDelayed(closeCheck, ms)
+    }
+
+    /** A computer's USB cable in: open; out, with no computer and no
+     * remembered Wi-Fi: closed. */
+    private val power = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_POWER_CONNECTED -> handler.postDelayed({
+                    if (AutoConnect.onUsb(this@KiteService)) AutoConnect.open(this@KiteService)
+                }, 1500)
+                Intent.ACTION_POWER_DISCONNECTED -> handler.postDelayed({
+                    if (!isConnected() && !AutoConnect.onKnownWifi(this@KiteService)) {
+                        AutoConnect.close(this@KiteService)
+                    }
+                }, 1500)
+            }
+        }
+    }
 
     private val signals = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -78,9 +112,19 @@ class KiteService : AccessibilityService() {
         } else {
             registerReceiver(signals, filter, PERMISSION, null)
         }
+        val plugs = IntentFilter(Intent.ACTION_POWER_CONNECTED).apply {
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(power, plugs, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(power, plugs)
+        }
+        instance = this
         watchWifi()
         watchWirelessDebugging()
         AutoConnect.restore(this)
+        if (AutoConnect.wanted(this) && !isConnected()) closeLater(AutoConnect.OPEN_FOR_MS)
     }
 
     /** Wireless debugging switched off (by hand, or Android on a Wi-Fi
@@ -181,6 +225,8 @@ class KiteService : AccessibilityService() {
 
     override fun onDestroy() {
         running = false
+        if (instance === this) instance = null
+        try { unregisterReceiver(power) } catch (e: IllegalArgumentException) {}
         streaming(false)
         handler.removeCallbacksAndMessages(null)
         contentResolver.unregisterContentObserver(debugging)
@@ -200,6 +246,13 @@ class KiteService : AccessibilityService() {
         if (name.isNotBlank()) computerName = name
         handler.removeCallbacks(lapse)
         handler.postDelayed(lapse, seconds * 1000L)
+        if (!was) {
+            // on demand: this network is one to open on, and debugging is
+            // the computer's now (closed again after it lets go)
+            AutoConnect.remember(this)
+            AutoConnect.open(this)
+        }
+        handler.removeCallbacks(closeCheck)
         if (!was) {
             lastActivity = SystemClock.elapsedRealtime()
             scheduleIdle()
@@ -241,7 +294,9 @@ class KiteService : AccessibilityService() {
 
     private fun disconnected() {
         streaming(false)
+        val was = isConnected()
         connectedUntil = 0
+        if (was) closeLater(AutoConnect.LET_GO_MS)
         handler.removeCallbacks(lapse)
         handler.removeCallbacks(idleCheck)
         LockActivity.close()
@@ -282,11 +337,31 @@ class KiteService : AccessibilityService() {
         val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                handler.post { AutoConnect.onWifiJoined(this@KiteService) }
+                handler.post { AutoConnect.keepOn(this@KiteService) }
+            }
+
+            // the router's address comes with the link: a remembered network opens
+            override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) {
+                val key = AutoConnect.keyOf(lp) ?: return
+                handler.post {
+                    if (key != lastNetworkKey) {
+                        lastNetworkKey = key
+                        AutoConnect.onWifiJoined(this@KiteService, network)
+                    }
+                }
             }
 
             override fun onLost(network: Network) {
-                handler.post { disconnected() }               // the computer is gone with it
+                handler.post {
+                    lastNetworkKey = null
+                    disconnected()                            // the computer is gone with it
+                }
+                // neither Wi-Fi nor the cable: nothing to debug over
+                handler.postDelayed({
+                    if (!AutoConnect.onWifi(this@KiteService) && !AutoConnect.onUsb(this@KiteService)) {
+                        AutoConnect.close(this@KiteService)
+                    }
+                }, 3000)
             }
         }
         try {
@@ -308,6 +383,13 @@ class KiteService : AccessibilityService() {
         const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
 
         @Volatile var running = false
+        @Volatile private var instance: KiteService? = null
+
+        /** Debugging was opened: closed again if no computer comes. */
+        fun opened() {
+            val s = instance ?: return
+            s.handler.post { if (!isConnected()) s.closeLater(AutoConnect.OPEN_FOR_MS) }
+        }
         @Volatile var connectedUntil = 0L
         @Volatile var computerName = ""
 

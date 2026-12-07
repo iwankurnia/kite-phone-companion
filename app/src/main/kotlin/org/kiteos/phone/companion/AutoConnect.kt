@@ -7,10 +7,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.BatteryManager
 import android.provider.Settings
 import android.util.Log
+import java.net.Inet4Address
 
 /**
  * Auto-connect: Wireless debugging switched on by itself whenever the phone
@@ -33,12 +37,30 @@ import android.util.Log
  * same PendingIntent replaces the earlier request).
  * The first time on a new network Android itself asks whether to allow
  * Wireless debugging there ("Always allow on this network").
+ *
+ * On demand (owner, 2026-12-08: debugging, USB and wireless, on only when
+ * it is wanted): with the tile on, debugging is switched on ("open") when
+ *  - the phone joins a Wi-Fi network where a KiteOS computer has connected
+ *    to it before (remembered by the router's address and the network's
+ *    size, e.g. 192.168.0.1/24: the network's name would need location
+ *    access),
+ *  - a computer's USB cable goes in (USB power, not a charger),
+ *  - the tile is tapped while it rests;
+ * and off again (USB debugging off, which takes Wireless debugging with it)
+ * when no computer has come OPEN_FOR_MS after it opened, LET_GO_MS after
+ * the computer let go, or when the phone has neither Wi-Fi nor the cable.
+ * The waits are KiteService's (two delayed checks, nothing polls).
  */
 object AutoConnect {
     private const val TAG = "KiteAutoConnect"
     private const val PREFS = "auto_connect"
     private const val KEY_ON = "on"
+    private const val KEY_WANTED = "wanted"
+    private const val KEY_KNOWN = "known_networks"
     private const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
+    private const val ADB_ENABLED = "adb_enabled"
+    const val OPEN_FOR_MS = 15 * 60_000L
+    const val LET_GO_MS = 10 * 60_000L
 
     fun allowed(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
@@ -53,30 +75,104 @@ object AutoConnect {
         prefs(context).edit().putBoolean(KEY_ON, on).apply()
         if (on) {
             listen(context)
-            if (onWifi(context)) wireless(context, true)
+            open(context)
         } else {
             stopListening(context)
+            prefs(context).edit().putBoolean(KEY_WANTED, false).apply()
             wireless(context, false)
         }
     }
 
-    /** After a restart: listen again if auto-connect is on. */
+    /** After a restart (and on every read of the state by the computer):
+     * listen again if auto-connect is on, and open on a remembered network. */
     fun restore(context: Context) {
         if (isOn(context)) {
             listen(context)
-            if (onWifi(context)) wireless(context, true)
+            if (wanted(context) || onKnownWifi(context)) open(context)
         }
     }
 
-    /** The phone joined Wi-Fi (WifiReceiver). */
-    /** Wireless debugging went off: on again if the tile is on and the
-     * phone is still on Wi-Fi (off for good with Wi-Fi gone). */
-    fun keepOn(context: Context) {
-        if (isOn(context) && onWifi(context)) wireless(context, true)
+    /** Debugging is open (on demand). */
+    fun wanted(context: Context): Boolean = isOn(context) && prefs(context).getBoolean(KEY_WANTED, false)
+
+    /** Switch debugging on: USB debugging, and Wireless debugging on Wi-Fi;
+     * KiteService closes it again when no computer comes. */
+    fun open(context: Context) {
+        if (!isOn(context)) return
+        prefs(context).edit().putBoolean(KEY_WANTED, true).apply()
+        setGlobal(context, ADB_ENABLED, true)
+        if (onWifi(context)) wireless(context, true)
+        KiteService.opened()
     }
 
-    fun onWifiJoined(context: Context) {
-        if (isOn(context)) wireless(context, true) else stopListening(context)
+    /** Switch debugging off (USB debugging off takes Wireless with it). */
+    fun close(context: Context) {
+        if (!isOn(context)) return
+        prefs(context).edit().putBoolean(KEY_WANTED, false).apply()
+        wireless(context, false)
+        setGlobal(context, ADB_ENABLED, false)
+        Log.i(TAG, "debugging off: no computer wants it")
+    }
+
+    /** Wireless debugging went off: on again while debugging is open and
+     * the phone is still on Wi-Fi. */
+    fun keepOn(context: Context) {
+        if (wanted(context) && onWifi(context)) wireless(context, true)
+    }
+
+    /** The phone joined Wi-Fi (WifiReceiver): open on a remembered network;
+     * while open, Wireless debugging on. */
+    fun onWifiJoined(context: Context, network: Network? = null) {
+        if (!isOn(context)) {
+            stopListening(context)
+            return
+        }
+        if (known(context, network)) open(context) else keepOn(context)
+    }
+
+    /** A computer is connected over this Wi-Fi: remember the network. */
+    fun remember(context: Context) {
+        val key = networkKey(context, null) ?: return
+        val set = prefs(context).getStringSet(KEY_KNOWN, emptySet())!!
+        if (key !in set) prefs(context).edit().putStringSet(KEY_KNOWN, set + key).apply()
+    }
+
+    fun onKnownWifi(context: Context): Boolean = known(context, null)
+
+    private fun known(context: Context, network: Network?): Boolean {
+        val key = networkKey(context, network) ?: return false
+        return key in prefs(context).getStringSet(KEY_KNOWN, emptySet())!!
+    }
+
+    /** "router/prefix" of a Wi-Fi network (the active one when NETWORK is null). */
+    fun networkKey(context: Context, network: Network?): String? {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        val net = network ?: cm.activeNetwork ?: return null
+        val caps = cm.getNetworkCapabilities(net) ?: return null
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
+        return keyOf(cm.getLinkProperties(net) ?: return null)
+    }
+
+    fun keyOf(lp: LinkProperties): String? {
+        val gw = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+            ?.gateway?.hostAddress ?: return null
+        val v4 = lp.linkAddresses.firstOrNull { it.address is Inet4Address } ?: return null
+        return "$gw/${v4.prefixLength}"
+    }
+
+    /** On a computer's USB cable (USB power; a charger is AC). */
+    fun onUsb(context: Context): Boolean {
+        val battery = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        return battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == BatteryManager.BATTERY_PLUGGED_USB
+    }
+
+    private fun setGlobal(context: Context, name: String, on: Boolean) {
+        try {
+            if (Settings.Global.getInt(context.contentResolver, name, 0) == (if (on) 1 else 0)) return
+            Settings.Global.putInt(context.contentResolver, name, if (on) 1 else 0)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "not allowed to switch $name: ${e.message}")
+        }
     }
 
     fun wirelessOn(context: Context): Boolean =
@@ -95,7 +191,7 @@ object AutoConnect {
         }
     }
 
-    private fun onWifi(context: Context): Boolean {
+    fun onWifi(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
@@ -135,7 +231,9 @@ object AutoConnect {
 /** Android says the phone is on Wi-Fi (the PendingIntent network request). */
 class WifiReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        AutoConnect.onWifiJoined(context)
+        @Suppress("DEPRECATION")
+        val network = intent.getParcelableExtra<Network>(ConnectivityManager.EXTRA_NETWORK)
+        AutoConnect.onWifiJoined(context, network)
     }
 }
 
