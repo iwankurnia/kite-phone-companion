@@ -1,29 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">KiteOS Phone companion</string>
-    <string name="awake_text">This phone is connected to your KiteOS computer.\n\nPress Back to use the phone here.</string>
     <string name="setup_label">KiteOS Phone</string>
-    <string name="setup_title">Connect to your KiteOS computer</string>
-    <string name="setup_status_no_developer">○  Developer options are off</string>
-    <string name="setup_status_off">○  Wireless debugging is off</string>
-    <string name="setup_status_on">●  Wireless debugging is on</string>
-    <string name="setup_status_unknown">Turn Wireless debugging on as below.</string>
-    <string name="setup_intro_17">Your KiteOS computer opens this phone\'s apps over Wireless debugging. On Android 17 it comes back by itself on Wi-Fi networks you trust, so you only set it up once.</string>
-    <string name="setup_intro_old">Your KiteOS computer opens this phone\'s apps over Wireless debugging. This version of Android does not switch it on by itself: it goes off after a restart and when you change Wi-Fi, and you switch it on again by hand.</string>
-    <string name="setup_step_developer">Turn on Developer options: in Settings › About phone, tap Build number seven times (on some phones it is under Software information). Enter your PIN if asked.</string>
-    <string name="setup_open_about">Open About phone</string>
-    <string name="setup_step_wireless">Turn on Wireless debugging: Settings › System › Developer options › Wireless debugging. The phone and the computer must be on the same Wi-Fi network.</string>
-    <string name="setup_open_developer">Open Developer options</string>
-    <string name="setup_step_pair">Pair once: on the computer open Phone › Pair a phone; on the phone tap Wireless debugging › Pair device with QR code and scan the code on the computer\'s screen.</string>
-    <string name="setup_step_trust">When the phone asks, choose Always allow on this network. From then on the phone reconnects whenever both are on that network.</string>
-    <string name="setup_step_tile">Let it connect by itself: edit Quick Settings, add the KiteOS tile and switch it on. Whenever the phone joins Wi-Fi, also after a restart, KiteOS Phone switches Wireless debugging on, and the computer finds the phone without pairing again. The first time on a new network, Android asks whether to allow it there. While the phone is connected it does not lock by itself: a dark KiteOS screen keeps it awake, and Back gives you the phone.</string>
-    <string name="setup_step_again">Without the tile: after a restart or a new Wi-Fi network, switch Wireless debugging on again in Developer options (Developer options › Quick settings developer tiles adds a one-tap Wireless debugging tile).</string>
+    <string name="awake_text">This phone is connected to your KiteOS computer.\n\nPress Back to use the phone here.</string>
+
+    <string name="service_label">KiteOS Phone</string>
+    <string name="service_description">Keeps this phone awake and shows the KiteOS lock while your KiteOS computer is connected, and switches Wireless debugging on when the phone joins Wi-Fi. It only notices that something happened on the screen; it reads nothing on it.</string>
+
     <string name="tile_label">KiteOS</string>
     <string name="tile_on">Connects by itself</string>
     <string name="tile_off">Off</string>
     <string name="tile_pair_first">Pair with KiteOS first</string>
-    <string name="setup_auto_on">Auto-connect is on (the KiteOS tile).</string>
-    <string name="setup_auto_off">Auto-connect is off: switch it on with the KiteOS tile in Quick Settings.</string>
-    <string name="setup_auto_not_yet">Auto-connect becomes available once a KiteOS computer has paired with this phone.</string>
-    <string name="setup_usb">With a USB cable instead: turn on USB debugging in Developer options and tap Allow when the phone asks. Nothing else is needed.</string>
+
+    <string name="lock_connected">Connected to your KiteOS computer</string>
+    <string name="lock_connected_to">Connected to %1$s</string>
+    <string name="lock_hold">Touch and hold to unlock</string>
+
+    <string name="step_count">Step %1$d of %2$d</string>
+    <string name="step_check_again">Check again</string>
+    <string name="step_done_button">Done</string>
+    <string name="step_welcome_title">Your phone\'s apps on your KiteOS computer</string>
+    <string name="step_welcome_text">KiteOS Phone opens this phone\'s apps in windows on your KiteOS computer. A few things need setting up here, one at a time. It takes about a minute.</string>
+    <string name="step_welcome_button">Start</string>
+    <string name="step_computer_title">Pair with your computer</string>
+    <string name="step_computer_text">On the computer, open Phone and choose Pair a phone. On this phone, turn on Wireless debugging (Settings › System › Developer options) and pair with the QR code. The computer then gives KiteOS Phone the permission it needs.</string>
+    <string name="step_access_title">Notice when the phone is not in use</string>
+    <string name="step_access_text">While your computer is connected, this phone does not sleep or lock by itself: when nobody has used it for a while, the KiteOS lock appears instead, so the windows on the computer keep working. For that, KiteOS Phone runs as an accessibility service. It only notices that something happened on the screen; it reads nothing on it.</string>
+    <string name="step_access_button">Turn on</string>
+    <string name="step_battery_title">Let it run in the background</string>
+    <string name="step_battery_text">Android may stop apps in the background to save battery. KiteOS Phone uses almost none: it waits for the computer and for Wi-Fi, and does nothing in between. Choose Allow on the next screen.</string>
+    <string name="step_battery_button">Allow</string>
+    <string name="step_autostart_title">Allow auto-start</string>
+    <string name="step_autostart_text">Some phones (Infinix, Tecno, Xiaomi, OPPO, vivo) keep apps from starting by themselves. In the list that opens, switch on KiteOS Phone, then come back and choose Done. If your phone has no such list, choose Done.</string>
+    <string name="step_autostart_button">Open auto-start settings</string>
+    <string name="step_tile_title">Connect by itself</string>
+    <string name="step_tile_text">With the KiteOS tile on, this phone switches Wireless debugging on whenever it joins Wi-Fi, also after a restart, and your computer finds it without pairing again. Add the tile to Quick Settings: it switches this on and off. The first time on a new network, Android asks whether to allow it there.</string>
+    <string name="step_tile_button">Add the KiteOS tile</string>
+
+    <string name="ready_title">KiteOS Phone is ready</string>
+    <string name="ready_not_connected">Not connected to a computer right now</string>
+    <string name="ready_text">Your computer connects whenever both are on the same Wi-Fi. Switch it off with the KiteOS tile in Quick Settings.</string>
 </resources>

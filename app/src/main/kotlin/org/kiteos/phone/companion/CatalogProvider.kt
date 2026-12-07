@@ -40,7 +40,11 @@ class CatalogProvider : ContentProvider() {
                 // the computer asks on every connection: a good moment to make
                 // sure the Wi-Fi request is still registered
                 AutoConnect.restore(context!!)
-                pipe { it.write("{\"auto_connect\":${AutoConnect.isOn(context!!)}}".toByteArray()) }
+                // lock: the accessibility service runs, so the computer signals
+                // CONNECTED instead of opening the keep-awake screen itself
+                val state = "{\"auto_connect\":${AutoConnect.isOn(context!!)}," +
+                    "\"lock\":${KiteService.running}}"
+                pipe { it.write(state.toByteArray()) }
             }
             segments.size == 2 && segments[0] == "icon" && PACKAGE.matches(segments[1]) -> {
                 val pkg = segments[1]

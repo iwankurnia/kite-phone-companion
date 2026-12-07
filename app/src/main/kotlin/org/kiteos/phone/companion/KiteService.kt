@@ -1,0 +1,206 @@
+package org.kiteos.phone.companion
+
+import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
+
+/**
+ * KiteOS Phone's accessibility service: the one part of the companion that
+ * keeps running, and only to do three things while the owner wants them.
+ *
+ * 1. While a KiteOS computer is connected, the phone never sleeps or locks
+ *    by itself: after a quiet spell (a little shorter than the phone's own
+ *    screen timeout) it shows the KiteOS lock (LockActivity), which keeps
+ *    the screen on so the computer's windows of phone apps keep working. A
+ *    quiet spell is one with no accessibility event from any app (touches,
+ *    scrolling, typing and window changes all send one).
+ * 2. Auto-connect: Wireless debugging switched on when the phone joins Wi-Fi
+ *    (AutoConnect). Android starts accessibility services itself after a
+ *    restart, which phone makers' background limits (XOS, MIUI ...) do not
+ *    stop the way they stop broadcasts to an app.
+ * 3. Knowing whether the computer is connected: it says so with a
+ *    CONNECTED broadcast (DUMP-guarded: only adb's shell), renewed every
+ *    minute and lapsing after the time it gives; Wi-Fi going away or a
+ *    DISCONNECTED broadcast end it at once.
+ *
+ * No timer runs while no computer is connected; while one is, one delayed
+ * check waits for the quiet spell and is moved on by each event.
+ */
+class KiteService : AccessibilityService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastActivity = SystemClock.elapsedRealtime()
+    private val idleCheck = Runnable { checkIdle() }
+    private val lapse = Runnable { disconnected() }
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+
+    private val signals = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                ACTION_CONNECTED -> connected(
+                    intent.getIntExtra("for", DEFAULT_FOR).coerceIn(30, 3600),
+                    intent.getStringExtra("name") ?: "",
+                )
+                ACTION_DISCONNECTED -> disconnected()
+            }
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        running = true
+        val filter = IntentFilter(ACTION_CONNECTED).apply { addAction(ACTION_DISCONNECTED) }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(signals, filter, PERMISSION, null, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(signals, filter, PERMISSION, null)
+        }
+        watchWifi()
+        AutoConnect.restore(this)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.packageName == packageName) return       // the lock itself is no activity
+        lastActivity = SystemClock.elapsedRealtime()
+        if (isConnected()) scheduleIdle()
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        running = false
+        handler.removeCallbacksAndMessages(null)
+        try { unregisterReceiver(signals) } catch (e: IllegalArgumentException) {}
+        wifiCallback?.let {
+            try {
+                getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it)
+            } catch (e: RuntimeException) {}
+        }
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------- connection
+    private fun connected(seconds: Int, name: String) {
+        val was = isConnected()
+        connectedUntil = SystemClock.elapsedRealtime() + seconds * 1000L
+        if (name.isNotBlank()) computerName = name
+        handler.removeCallbacks(lapse)
+        handler.postDelayed(lapse, seconds * 1000L)
+        if (!was) {
+            lastActivity = SystemClock.elapsedRealtime()
+            scheduleIdle()
+        }
+    }
+
+    private fun disconnected() {
+        connectedUntil = 0
+        handler.removeCallbacks(lapse)
+        handler.removeCallbacks(idleCheck)
+        LockActivity.close()
+    }
+
+    // ---------------------------------------------------------------- idle
+    private fun idleLimit(): Long {
+        val timeout = try {
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT)
+        } catch (e: Settings.SettingNotFoundException) {
+            30_000
+        }
+        return maxOf(MIN_IDLE, timeout.toLong() - BEFORE_TIMEOUT)
+    }
+
+    private fun scheduleIdle() {
+        handler.removeCallbacks(idleCheck)
+        val wait = lastActivity + idleLimit() - SystemClock.elapsedRealtime()
+        handler.postDelayed(idleCheck, maxOf(0L, wait))
+    }
+
+    private fun checkIdle() {
+        if (!isConnected() || LockActivity.showing) return
+        val quiet = SystemClock.elapsedRealtime() - lastActivity
+        if (quiet < idleLimit()) {
+            scheduleIdle()
+            return
+        }
+        // the power button put it to sleep: the owner's choice, leave it
+        val power = getSystemService(PowerManager::class.java)
+        if (power != null && !power.isInteractive) return
+        startActivity(Intent(this, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // ---------------------------------------------------------------- Wi-Fi
+    private fun watchWifi() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                handler.post { AutoConnect.onWifiJoined(this@KiteService) }
+            }
+
+            override fun onLost(network: Network) {
+                handler.post { disconnected() }               // the computer is gone with it
+            }
+        }
+        try {
+            cm.registerNetworkCallback(request, callback)
+            wifiCallback = callback
+        } catch (e: RuntimeException) {}
+    }
+
+    companion object {
+        const val ACTION_CONNECTED = "org.kiteos.phone.companion.CONNECTED"
+        const val ACTION_DISCONNECTED = "org.kiteos.phone.companion.DISCONNECTED"
+        const val PERMISSION = "android.permission.DUMP"
+        const val DEFAULT_FOR = 150
+        const val MIN_IDLE = 10_000L
+        const val BEFORE_TIMEOUT = 5_000L
+
+        @Volatile var running = false
+        @Volatile var connectedUntil = 0L
+        @Volatile var computerName = ""
+
+        fun isConnected() = SystemClock.elapsedRealtime() < connectedUntil
+
+        fun component(context: Context) = ComponentName(context, KiteService::class.java)
+
+        /** Is it switched on in Android's accessibility settings? */
+        fun enabled(context: Context): Boolean {
+            val list = Settings.Secure.getString(context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+            val me = component(context)
+            return list.split(':').any { ComponentName.unflattenFromString(it) == me }
+        }
+
+        /** Switch it on through the secure setting (the computer's grant
+         * allows it), keeping any other service the owner has on. */
+        fun enable(context: Context): Boolean {
+            if (enabled(context)) return true
+            if (!AutoConnect.allowed(context)) return false
+            return try {
+                val cr = context.contentResolver
+                val list = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                val me = component(context).flattenToString()
+                val next = if (list.isNullOrBlank()) me else "$list:$me"
+                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, next)
+                Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+                true
+            } catch (e: SecurityException) {
+                false
+            }
+        }
+    }
+}
