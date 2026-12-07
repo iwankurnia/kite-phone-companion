@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KiteOS Phone companion</string>
+    <string name="awake_text">This phone\'s apps are open on your KiteOS computer.\n\nPress Back to use the phone here.</string>
+</resources>

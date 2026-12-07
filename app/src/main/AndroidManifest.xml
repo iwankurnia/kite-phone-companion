@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- KiteOS Phone companion: lists this phone's apps with their icons for a
+     KiteOS computer it is paired with, and keeps the phone awake while its
+     apps are open there (AwakeActivity). No internet, nothing running when
+     not in use: the provider and the activity answer only adb's shell, which
+     holds DUMP (no ordinary app can). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- to see which apps are on the phone (Android 11+ hides them otherwise) -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_companion"
+        android:label="@string/app_name"
+        android:hasFragileUserData="false">
+
+        <provider
+            android:name=".CatalogProvider"
+            android:authorities="org.kiteos.phone.companion"
+            android:exported="true"
+            android:readPermission="android.permission.DUMP"
+            android:writePermission="android.permission.DUMP"
+            tools:ignore="ExportedContentProvider" />
+
+        <activity
+            android:name=".AwakeActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:directBootAware="true"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            tools:ignore="ExportedActivity" />
+    </application>
+</manifest>
