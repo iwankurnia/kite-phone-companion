@@ -5,7 +5,7 @@
     <string name="awake_text">This phone is connected to your KiteOS computer.\n\nPress Back to use the phone here.</string>
 
     <string name="service_label">KiteOS Phone</string>
-    <string name="service_description">Keeps this phone awake and shows the KiteOS lock while your KiteOS computer is connected, and switches Wireless debugging on when the phone joins Wi-Fi. It only notices that something happened on the screen; it reads nothing on it.</string>
+    <string name="service_description">Keeps this phone awake and shows the KiteOS lock while your KiteOS computer is connected, switches Wireless debugging on when the phone joins Wi-Fi, and turns the Up and Down keys into swipes in the phone apps shown on your computer. It notices that something happened on the screen, and looks at which window has the focus and whether you are typing in a text field; it reads nothing else.</string>
 
     <string name="tile_label">KiteOS</string>
     <string name="tile_on">Connects by itself</string>
@@ -25,7 +25,7 @@
     <string name="step_computer_title">Pair with your computer</string>
     <string name="step_computer_text">On the computer, open Phone and choose Pair a phone. On this phone, turn on Wireless debugging (Settings › System › Developer options) and pair with the QR code. The computer then gives KiteOS Phone the permission it needs.</string>
     <string name="step_access_title">Notice when the phone is not in use</string>
-    <string name="step_access_text">While your computer is connected, this phone does not sleep or lock by itself: when nobody has used it for a while, the KiteOS lock appears instead, so the windows on the computer keep working. For that, KiteOS Phone runs as an accessibility service. It only notices that something happened on the screen; it reads nothing on it.</string>
+    <string name="step_access_text">While your computer is connected, this phone does not sleep or lock by itself: when nobody has used it for a while, the KiteOS lock appears instead, so the windows on the computer keep working. For that, KiteOS Phone runs as an accessibility service. It notices that something happened on the screen, and looks at which window has the focus and whether you are typing in a text field; it reads nothing else.</string>
     <string name="step_access_button">Turn on</string>
     <string name="step_battery_title">Let it run in the background</string>
     <string name="step_battery_text">Android may stop apps in the background to save battery. KiteOS Phone uses almost none: it waits for the computer and for Wi-Fi, and does nothing in between. Choose Allow on the next screen.</string>

@@ -17,7 +17,11 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.accessibilityservice.GestureDescription
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 /**
  * KiteOS Phone's accessibility service: the one part of the companion that
@@ -107,6 +111,62 @@ class KiteService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    // ------------------------------------------------- Up and Down as swipes
+    /** While the computer shows this phone's apps: Up and Down in an app's
+     * window there swipe it (Down = the next reel, or scrolls down; Up = the
+     * previous one, or scrolls up; owner, 2026-12-08). Not in a text field
+     * (the keys move the cursor there), not on the phone's own screen, not
+     * with Shift/Ctrl/Alt; at most one swipe per SWIPE_EVERY_MS while held. */
+    private var lastSwipe = 0L
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code != KeyEvent.KEYCODE_DPAD_UP && code != KeyEvent.KEYCODE_DPAD_DOWN) return false
+        if (!isStreaming || !isConnected() || event.metaState and KEY_META != 0) return false
+        val window = focusedComputerWindow() ?: return false
+        val focus = try {
+            window.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        } catch (e: RuntimeException) {
+            null
+        }
+        if (focus?.isEditable == true) return false               // typing: the keys move the cursor
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastSwipe >= SWIPE_EVERY_MS) {
+                lastSwipe = now
+                swipe(window, next = code == KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+        }
+        return true                                               // both down and up: ours
+    }
+
+    /** The focused window on a display that is not the phone's own (scrcpy
+     * shows each app on its own virtual display). */
+    private fun focusedComputerWindow(): AccessibilityWindowInfo? {
+        val all = try { windowsOnAllDisplays } catch (e: RuntimeException) { return null }
+        for (i in 0 until all.size()) {
+            val display = all.keyAt(i)
+            if (display == android.view.Display.DEFAULT_DISPLAY) continue
+            all.valueAt(i).firstOrNull { it.isFocused }?.let { return it }
+        }
+        return null
+    }
+
+    private fun swipe(window: AccessibilityWindowInfo, next: Boolean) {
+        val r = android.graphics.Rect()
+        window.getBoundsInScreen(r)
+        if (r.height() <= 0) return
+        val x = r.exactCenterX()
+        val from = r.top + r.height() * if (next) 0.72f else 0.28f
+        val to = r.top + r.height() * if (next) 0.28f else 0.72f
+        val path = android.graphics.Path().apply { moveTo(x, from); lineTo(x, to) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, SWIPE_MS))
+            .setDisplayId(window.displayId)
+            .build()
+        dispatchGesture(gesture, null, null)
+    }
+
     override fun onDestroy() {
         running = false
         streaming(false)
@@ -142,7 +202,10 @@ class KiteService : AccessibilityService() {
      * the phone's battery. */
     private var wifiLocks: List<WifiManager.WifiLock> = emptyList()
 
+    private var isStreaming = false
+
     private fun streaming(on: Boolean) {
+        isStreaming = on
         if (on && wifiLocks.isEmpty()) {
             val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
             val locks = mutableListOf<WifiManager.WifiLock>()
@@ -227,6 +290,9 @@ class KiteService : AccessibilityService() {
         const val DEFAULT_FOR = 75
         const val MIN_IDLE = 10_000L
         const val BEFORE_TIMEOUT = 5_000L
+        const val SWIPE_MS = 180L
+        const val SWIPE_EVERY_MS = 300L
+        const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
 
         @Volatile var running = false
         @Volatile var connectedUntil = 0L
