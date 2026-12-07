@@ -1,23 +1,65 @@
 package org.kiteos.phone.companion
 
-import android.app.Activity
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.os.Build
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
+import android.text.format.DateFormat
 import android.view.WindowManager
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextClock
-import android.widget.TextView
-import android.window.OnBackInvokedDispatcher
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * The KiteOS lock: what the phone shows instead of sleeping and locking while
@@ -25,96 +67,28 @@ import java.lang.ref.WeakReference
  * It keeps the screen on, as dim as it goes, so the computer's windows of
  * phone apps keep working.
  *
- * Not a security lock (owner's choice, 2026-12-07): it only keeps the phone
- * from being used by accident. Back does nothing; touching and holding for a
- * second unlocks it. Android's own lock screen, if the phone was locked
- * before, is still underneath.
+ * Not a security lock (owner's choice, 2026-12-07): it keeps the phone from
+ * being used by accident. Back does nothing; touching and holding the pill
+ * for a second unlocks it (it fills while held). Android's own lock screen,
+ * if the phone was locked before, is still underneath.
  */
-class LockActivity : Activity() {
-
-    private val handler = Handler(Looper.getMainLooper())
-    private val unlock = Runnable { finish() }
-    private lateinit var hint: TextView
+class LockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         current = WeakReference(this)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { screenBrightness = 0.01f }
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
-        if (Build.VERSION.SDK_INT >= 33) {
-            // Back does nothing here (it would be too easy by accident)
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_OVERLAY) {}
+        setContent {
+            BackHandler(enabled = true) {}            // Back does nothing here
+            Lock(onUnlock = { finish() })
         }
-
-        val grey = Color.rgb(200, 200, 200)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.BLACK)
-        }
-        column.addView(TextClock(this).apply {
-            format12Hour = "h:mm"
-            format24Hour = "HH:mm"
-            setTextColor(grey)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 64f)
-            gravity = Gravity.CENTER
-        })
-        column.addView(TextClock(this).apply {
-            format12Hour = "EEEE d MMMM"
-            format24Hour = "EEEE d MMMM"
-            setTextColor(grey)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            gravity = Gravity.CENTER
-        })
-        column.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_tile)
-            setColorFilter(grey)
-            val size = dp(56)
-            layoutParams = LinearLayout.LayoutParams(size, size).apply { topMargin = dp(48) }
-        })
-        val name = KiteService.computerName
-        column.addView(TextView(this).apply {
-            text = if (name.isBlank()) getString(R.string.lock_connected)
-                   else getString(R.string.lock_connected_to, name)
-            setTextColor(grey)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            gravity = Gravity.CENTER
-            setPadding(dp(24), dp(16), dp(24), 0)
-        })
-        hint = TextView(this).apply {
-            text = getString(R.string.lock_hold)
-            setTextColor(grey)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            gravity = Gravity.CENTER
-            setPadding(dp(24), dp(12), dp(24), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.rgb(90, 90, 90))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(64) }
-        }
-        column.addView(hint)
-        column.setOnTouchListener { _: View, e: MotionEvent ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    hint.setTextColor(Color.WHITE)
-                    handler.postDelayed(unlock, HOLD_MS)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    hint.setTextColor(grey)
-                    handler.removeCallbacks(unlock)
-                }
-            }
-            true
-        }
-        setContentView(column)
     }
 
     override fun onResume() {
@@ -122,39 +96,110 @@ class LockActivity : Activity() {
         showing = true
     }
 
-    override fun onPause() {
-        super.onPause()
-        handler.removeCallbacks(unlock)
-    }
-
     override fun onStop() {
         super.onStop()
-        // left by Home (Back does nothing): no longer showing, so the next
-        // quiet spell brings it back (noHistory in the manifest ends it)
+        // left by Home: no longer showing, so the next quiet spell brings it
+        // back (noHistory in the manifest ends it)
         showing = false
     }
 
     override fun onDestroy() {
         showing = false
-        handler.removeCallbacks(unlock)
         if (current?.get() === this) current = null
         super.onDestroy()
     }
 
-    @Deprecated("Back does nothing on the KiteOS lock")
-    @Suppress("MissingSuperCall")
-    override fun onBackPressed() {}
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
     companion object {
-        const val HOLD_MS = 1000L
+        const val HOLD_MS = 1000
         @Volatile var showing = false
         private var current: WeakReference<LockActivity>? = null
 
         /** The computer went away: the lock has nothing to keep awake. */
         fun close() {
             current?.get()?.finish()
+        }
+    }
+}
+
+private val Soft = Color(0xFFE6E6EA)
+
+@Composable
+private fun Lock(onUnlock: () -> Unit) {
+    val context = LocalContext.current
+    // the clock moves on at each new minute: one wake-up a minute
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(60_000 - value % 60_000)
+        }
+    }
+    val time = DateFormat.getTimeFormat(context).format(Date(now))
+    val date = SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date(now))
+    val name = KiteService.computerName
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(top = 96.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(time, color = Soft, style = TextStyle(fontSize = 84.sp, fontWeight = FontWeight.Light))
+            Text(date, color = Soft.copy(alpha = 0.75f), style = TextStyle(fontSize = 18.sp))
+        }
+        Column(
+            Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Image(
+                painterResource(R.drawable.ic_tile), null, Modifier.size(64.dp),
+                colorFilter = ColorFilter.tint(Soft.copy(alpha = 0.8f)),
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                if (name.isBlank()) stringResource(R.string.lock_connected)
+                else stringResource(R.string.lock_connected_to, name),
+                color = Soft.copy(alpha = 0.75f), style = TextStyle(fontSize = 16.sp),
+            )
+        }
+        HoldToUnlock(
+            onUnlock,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp).fillMaxWidth(0.78f).height(64.dp),
+        )
+    }
+}
+
+@Composable
+private fun HoldToUnlock(onUnlock: () -> Unit, modifier: Modifier) {
+    val fill = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    Box(
+        modifier
+            .clip(CircleShape)
+            .border(1.dp, Soft.copy(alpha = 0.35f), CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    val filling = scope.launch {
+                        fill.animateTo(1f, tween(LockActivity.HOLD_MS, easing = LinearEasing))
+                        onUnlock()
+                    }
+                    tryAwaitRelease()
+                    if (fill.value < 1f) {
+                        filling.cancel()
+                        scope.launch { fill.animateTo(0f, tween(200)) }
+                    }
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(fill.value)
+                .background(Soft.copy(alpha = 0.22f))
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Icon(Icons.Rounded.LockOpen, null, tint = Soft, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(stringResource(R.string.lock_hold), color = Soft, style = TextStyle(fontSize = 16.sp))
         }
     }
 }

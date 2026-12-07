@@ -1,136 +1,292 @@
 package org.kiteos.phone.companion
 
-import android.app.Activity
 import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Laptop
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import org.kiteos.phone.companion.ui.Kite
+import org.kiteos.phone.companion.ui.KiteTheme
 
 /**
  * KiteOS Phone on the phone: setup, one step at a time, then "Ready".
  *
  * The KiteOS computer opens this right after pairing (it has just installed
  * the companion and granted it WRITE_SECURE_SETTINGS). Each step shows only
- * until it is done; the screen is read again every time it comes back, so a
- * step done in Android's settings counts at once. When every step is done it
- * shows a check mark, and later the first step that is no longer done.
+ * until it is done; everything is read again whenever the screen comes back,
+ * so a step done in Android's settings counts at once. When all are done it
+ * shows a check mark and the list; later, the first step that is no longer
+ * done comes back.
  */
-class SetupActivity : Activity() {
+class SetupActivity : ComponentActivity() {
 
     private class Step(
+        val icon: ImageVector?,          // null: the KiteOS kite
         val title: Int,
         val text: Int,
+        val check: Int,
         val done: () -> Boolean,
-        val action: Int? = null,
-        val run: (() -> Unit)? = null,
+        val action: Int,
+        val run: () -> Unit,
         val second: Int? = null,
         val runSecond: (() -> Unit)? = null,
     )
 
+    private var tick by mutableIntStateOf(0)
     private lateinit var steps: List<Step>
-    private lateinit var root: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         steps = listOf(
-            Step(R.string.step_welcome_title, R.string.step_welcome_text, { flag(WELCOMED) },
-                R.string.step_welcome_button, { setFlag(WELCOMED) }),
-            Step(R.string.step_computer_title, R.string.step_computer_text, { AutoConnect.allowed(this) },
-                R.string.step_check_again, { show() }),
-            Step(R.string.step_access_title, R.string.step_access_text, { KiteService.enabled(this) },
-                R.string.step_access_button, { if (!KiteService.enable(this)) open(Settings.ACTION_ACCESSIBILITY_SETTINGS) }),
-            Step(R.string.step_battery_title, R.string.step_battery_text, { unrestricted() },
-                R.string.step_battery_button, { askUnrestricted() }),
-            Step(R.string.step_autostart_title, R.string.step_autostart_text, { flag(AUTOSTART) },
-                R.string.step_autostart_button, { openAutoStart() },
+            Step(null, R.string.step_welcome_title, R.string.step_welcome_text, R.string.check_welcome,
+                { flag(WELCOMED) }, R.string.step_welcome_button, { setFlag(WELCOMED) }),
+            Step(Icons.Rounded.Laptop, R.string.step_computer_title, R.string.step_computer_text,
+                R.string.check_computer, { AutoConnect.allowed(this) }, R.string.step_check_again, {}),
+            Step(Icons.Rounded.TouchApp, R.string.step_access_title, R.string.step_access_text,
+                R.string.check_access, { KiteService.enabled(this) }, R.string.step_access_button,
+                { if (!KiteService.enable(this)) open(Settings.ACTION_ACCESSIBILITY_SETTINGS) }),
+            Step(Icons.Rounded.BatteryChargingFull, R.string.step_battery_title, R.string.step_battery_text,
+                R.string.check_battery, { unrestricted() }, R.string.step_battery_button, { askUnrestricted() }),
+            Step(Icons.Rounded.RocketLaunch, R.string.step_autostart_title, R.string.step_autostart_text,
+                R.string.check_autostart, { flag(AUTOSTART) }, R.string.step_autostart_button, { openAutoStart() },
                 R.string.step_done_button, { setFlag(AUTOSTART) }),
-            Step(R.string.step_tile_title, R.string.step_tile_text, { flag(TILE) && AutoConnect.isOn(this) },
-                R.string.step_tile_button, { addTile() },
+            Step(Icons.Rounded.Wifi, R.string.step_tile_title, R.string.step_tile_text,
+                R.string.check_tile, { flag(TILE) && AutoConnect.isOn(this) }, R.string.step_tile_button, { addTile() },
                 R.string.step_done_button, { AutoConnect.set(this, true); setFlag(TILE) }),
         )
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(32), dp(24), dp(24))
+        setContent {
+            KiteTheme {
+                // reading tick: every change (back from Android's settings, a
+                // button) works the steps out again
+                val index = tick.let { steps.indexOfFirst { step -> !step.done() } }
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                    AnimatedContent(
+                        targetState = index,
+                        transitionSpec = {
+                            (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { -it / 3 } + fadeOut())
+                        },
+                        label = "step",
+                    ) { shown ->
+                        if (shown < 0) Ready() else StepPage(shown)
+                    }
+                }
+            }
         }
-        setContentView(ScrollView(this).apply { addView(root); isFillViewport = true })
     }
 
     override fun onResume() {
         super.onResume()
-        show()
+        tick++
     }
 
-    private fun show() {
-        root.removeAllViews()
-        root.gravity = Gravity.NO_GRAVITY
-        val index = steps.indexOfFirst { !it.done() }
-        if (index < 0) showReady() else showStep(index)
+    // ------------------------------------------------------------- screens
+    @Composable
+    private fun Page(content: @Composable () -> Unit, bottom: @Composable () -> Unit) {
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) { content() }
+            bottom()
+            Spacer(Modifier.height(20.dp))
+        }
     }
 
-    private fun showStep(index: Int) {
+    @Composable
+    private fun Header(index: Int) {
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.ic_companion), null, Modifier.size(28.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(stringResource(R.string.setup_label), style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Dots(index, steps.size)
+        }
+    }
+
+    @Composable
+    private fun Dots(index: Int, count: Int) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (i in 0 until count) {
+                val width by animateDpAsState(if (i == index) 22.dp else 8.dp, label = "dot")
+                Box(
+                    Modifier.height(8.dp).width(width).clip(CircleShape).background(
+                        if (i <= index) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant
+                    )
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun Hero(icon: ImageVector?, colour: Color? = null, iconScale: Float = 1f) {
+        val bg = colour ?: MaterialTheme.colorScheme.primaryContainer
+        Box(Modifier.size(168.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+            if (icon == null) {
+                Image(painterResource(R.drawable.ic_companion), null, Modifier.size(168.dp))
+            } else {
+                Icon(icon, null, Modifier.size(84.dp).scale(iconScale),
+                    tint = if (colour != null) Color.White else MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+    }
+
+    @Composable
+    private fun StepPage(index: Int) {
         val step = steps[index]
-        if (index > 0) {
-            root.addView(text(getString(R.string.step_count, index, steps.size - 1), 14f, dim = true))
-        }
-        root.addView(text(getString(step.title), 26f, bold = true).apply { setPadding(0, dp(8), 0, dp(16)) })
-        root.addView(text(getString(step.text), 17f))
-        step.action?.let { label ->
-            root.addView(button(label, primary = true) { step.run?.invoke(); show() })
-        }
-        step.second?.let { label ->
-            root.addView(button(label, primary = false) { step.runSecond?.invoke(); show() })
-        }
+        Page(
+            content = {
+                Header(index)
+                Spacer(Modifier.height(48.dp))
+                Hero(step.icon)
+                Spacer(Modifier.height(40.dp))
+                Text(stringResource(step.title), style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(step.text), style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            },
+            bottom = {
+                Button(
+                    onClick = { step.run(); tick++ },
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = CircleShape,
+                ) { Text(stringResource(step.action), style = MaterialTheme.typography.titleMedium) }
+                step.second?.let { label ->
+                    TextButton(
+                        onClick = { step.runSecond?.invoke(); tick++ },
+                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp),
+                        shape = CircleShape,
+                    ) { Text(stringResource(label), style = MaterialTheme.typography.titleMedium) }
+                }
+            },
+        )
     }
 
-    private fun showReady() {
-        root.gravity = Gravity.CENTER_HORIZONTAL
-        root.addView(TextView(this).apply {
-            text = "✓"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 56f)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.rgb(34, 160, 90))
-            }
-            val size = dp(120)
-            layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(48)
-            }
-        })
-        root.addView(text(getString(R.string.ready_title), 26f, bold = true).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(24), 0, dp(8))
-        })
+    @Composable
+    private fun Ready() {
+        val pop = remember { Animatable(0.4f) }
+        LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
         val name = KiteService.computerName
-        root.addView(text(
-            when {
-                !KiteService.isConnected() -> getString(R.string.ready_not_connected)
-                name.isBlank() -> getString(R.string.lock_connected)
-                else -> getString(R.string.lock_connected_to, name)
-            }, 17f).apply { gravity = Gravity.CENTER })
-        root.addView(text(getString(R.string.ready_text), 15f, dim = true).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(24), 0, 0)
-        })
+        Page(
+            content = {
+                Spacer(Modifier.height(32.dp))
+                Box(Modifier.scale(pop.value)) { Hero(Icons.Rounded.Check, colour = Kite.Green) }
+                Spacer(Modifier.height(32.dp))
+                Text(stringResource(R.string.ready_title), style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    when {
+                        !KiteService.isConnected() -> stringResource(R.string.ready_not_connected)
+                        name.isBlank() -> stringResource(R.string.lock_connected)
+                        else -> stringResource(R.string.lock_connected_to, name)
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(28.dp))
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        for (step in steps.drop(1)) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(step.icon ?: Icons.Rounded.Check, null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(16.dp))
+                                Text(stringResource(step.check), style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f))
+                                Icon(Icons.Rounded.Check, null, tint = Kite.Green)
+                            }
+                        }
+                    }
+                }
+            },
+            bottom = {
+                Text(stringResource(R.string.ready_text), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            },
+        )
     }
 
     // ------------------------------------------------------------ the steps
@@ -167,8 +323,7 @@ class SetupActivity : Activity() {
     private fun addTile() {
         AutoConnect.set(this, true)
         if (Build.VERSION.SDK_INT >= 33) {
-            val bar = getSystemService(StatusBarManager::class.java)
-            bar?.requestAddTileService(
+            getSystemService(StatusBarManager::class.java)?.requestAddTileService(
                 ComponentName(this, KiteTile::class.java),
                 getString(R.string.tile_label),
                 Icon.createWithResource(this, R.drawable.ic_tile),
@@ -177,7 +332,7 @@ class SetupActivity : Activity() {
                 if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
                     result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
                 ) setFlag(TILE)
-                show()
+                tick++
             }
         }
     }
@@ -190,31 +345,9 @@ class SetupActivity : Activity() {
         }
     }
 
-    // ------------------------------------------------------------- helpers
     private fun prefs() = getSharedPreferences("setup", Context.MODE_PRIVATE)
     private fun flag(name: String) = prefs().getBoolean(name, false)
     private fun setFlag(name: String) = prefs().edit().putBoolean(name, true).apply()
-
-    private fun text(words: String, size: Float, bold: Boolean = false, dim: Boolean = false) =
-        TextView(this).apply {
-            text = words
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-            if (bold) typeface = Typeface.DEFAULT_BOLD
-            if (dim) alpha = 0.7f
-            setLineSpacing(0f, 1.2f)
-        }
-
-    private fun button(label: Int, primary: Boolean, click: () -> Unit): View = Button(this).apply {
-        text = getString(label)
-        isAllCaps = false
-        if (!primary) alpha = 0.8f
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(if (primary) 32 else 8) }
-        setOnClickListener { click() }
-    }
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
         const val WELCOMED = "welcomed"

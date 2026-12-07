@@ -37,6 +37,13 @@
     <string name="step_tile_text">With the KiteOS tile on, this phone switches Wireless debugging on whenever it joins Wi-Fi, also after a restart, and your computer finds it without pairing again. Add the tile to Quick Settings: it switches this on and off. The first time on a new network, Android asks whether to allow it there.</string>
     <string name="step_tile_button">Add the KiteOS tile</string>
 
+    <string name="check_welcome">Welcome</string>
+    <string name="check_computer">Paired with your computer</string>
+    <string name="check_access">Notices when the phone is idle</string>
+    <string name="check_battery">Runs in the background</string>
+    <string name="check_autostart">Auto-start allowed</string>
+    <string name="check_tile">Connects by itself</string>
+
     <string name="ready_title">KiteOS Phone is ready</string>
     <string name="ready_not_connected">Not connected to a computer right now</string>
     <string name="ready_text">Your computer connects whenever both are on the same Wi-Fi. Switch it off with the KiteOS tile in Quick Settings.</string>
