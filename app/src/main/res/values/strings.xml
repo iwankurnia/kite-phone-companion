@@ -9,7 +9,7 @@
 
     <string name="tile_label">KiteOS</string>
     <string name="tile_on">Ready to connect</string>
-    <string name="tile_resting">Resting · tap to connect</string>
+    <string name="tile_resting">Waiting for your Wi-Fi or cable</string>
     <string name="tile_off">Off</string>
     <string name="tile_pair_first">Pair with KiteOS first</string>
 
@@ -35,7 +35,7 @@
     <string name="step_autostart_text">Some phones (Infinix, Tecno, Xiaomi, OPPO, vivo) keep apps from starting by themselves. In the list that opens, switch on KiteOS Phone, then come back and choose Done. If your phone has no such list, choose Done.</string>
     <string name="step_autostart_button">Open auto-start settings</string>
     <string name="step_tile_title">Connect by itself</string>
-    <string name="step_tile_text">With the KiteOS tile on, this phone switches debugging on only when your computer may want it: on Wi-Fi where they have connected before, on your computer\'s USB cable, or when you tap the tile. It switches debugging off again when no computer comes, and soon after the computer lets go. Add the tile to Quick Settings. The first time on a new network, Android asks whether to allow it there.</string>
+    <string name="step_tile_text">With the KiteOS tile on, this phone switches debugging on only when your computer may want it: on Wi-Fi where they have connected before, on your computer\'s USB cable, or when you tap the tile. It switches debugging off again when no computer comes, and soon after the computer lets go. With the tile off, both are off and left to you. On a new Wi-Fi, switch Wireless debugging on by hand once: after your computer connects there, it is remembered. Add the tile to Quick Settings. The first time on a new network, Android asks whether to allow it there.</string>
     <string name="step_tile_button">Add the KiteOS tile</string>
 
     <string name="check_welcome">Welcome</string>

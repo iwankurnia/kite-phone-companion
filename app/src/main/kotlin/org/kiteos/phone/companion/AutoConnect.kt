@@ -70,8 +70,11 @@ object AutoConnect {
     fun isOn(context: Context): Boolean =
         allowed(context) && prefs(context).getBoolean(KEY_ON, false)
 
-    /** The tile's switch: on starts listening for Wi-Fi (and switches it on
-     * now when on Wi-Fi); off stops listening and switches it off. */
+    /** The tile's switch (owner, 2026-12-08). On: USB debugging only with a
+     * computer's cable in, Wireless debugging only on a trusted Wi-Fi (one
+     * where the phone has been connected to a computer), then the companion
+     * manages both. Off: both off, and it manages nothing any more: switch
+     * them by hand in Developer options. */
     fun set(context: Context, on: Boolean) {
         if (!allowed(context)) return
         prefs(context).edit().putBoolean(KEY_ON, on).apply()
@@ -89,26 +92,31 @@ object AutoConnect {
     }
 
     /** After a restart (and on every read of the state by the computer):
-     * listen again if auto-connect is on, and open on a remembered network. */
+     * listen again if auto-connect is on, and open what is wanted now. */
     fun restore(context: Context) {
         if (isOn(context)) {
             listen(context)
-            if (wanted(context) || onKnownWifi(context)) open(context)
-            else setGlobal(context, ADB_ENABLED, false)
+            open(context)
         }
     }
 
     /** Debugging is open (on demand). */
     fun wanted(context: Context): Boolean = isOn(context) && prefs(context).getBoolean(KEY_WANTED, false)
 
-    /** Switch debugging on: USB debugging, and Wireless debugging on Wi-Fi;
-     * KiteService closes it again when no computer comes. */
+    /** Open what is wanted now: USB debugging on a computer's cable (off
+     * without one), Wireless debugging on a trusted Wi-Fi or while a
+     * computer is connected (left as it is otherwise: switched on by hand on
+     * a new network, it stays). KiteService closes it again when no
+     * computer comes. */
     fun open(context: Context) {
         if (!isOn(context)) return
+        val usb = onUsb(context)
+        val wifi = onWifi(context) && (onKnownWifi(context) || KiteService.isConnected())
+        setGlobal(context, ADB_ENABLED, usb)
+        if (wifi) wireless(context, true)
+        if (!usb && !wifi) return
         prefs(context).edit().putBoolean(KEY_WANTED, true).apply()
-        Log.i(TAG, "debugging on")
-        setGlobal(context, ADB_ENABLED, onUsb(context))     // USB debugging only on the cable
-        if (onWifi(context)) wireless(context, true)
+        Log.i(TAG, "debugging on: usb=$usb wifi=$wifi")
         KiteService.opened()
     }
 
@@ -130,7 +138,9 @@ object AutoConnect {
     /** Wireless debugging went off: on again while debugging is open and
      * the phone is still on Wi-Fi. */
     fun keepOn(context: Context) {
-        if (wanted(context) && onWifi(context)) wireless(context, true)
+        if (wanted(context) && onWifi(context) && (onKnownWifi(context) || KiteService.isConnected())) {
+            wireless(context, true)
+        }
     }
 
     /** The phone joined Wi-Fi (WifiReceiver): open on a remembered network;
@@ -143,8 +153,10 @@ object AutoConnect {
         if (known(context, network)) open(context) else keepOn(context)
     }
 
-    /** A computer is connected over this Wi-Fi: remember the network. */
+    /** A computer is connected over this Wi-Fi: remember the network (not
+     * while a computer's cable is in: the connection may be the cable). */
     fun remember(context: Context) {
+        if (onUsb(context)) return
         val key = networkKey(context, null) ?: return
         val set = prefs(context).getStringSet(KEY_KNOWN, emptySet())!!
         if (key !in set) prefs(context).edit().putStringSet(KEY_KNOWN, set + key).apply()
