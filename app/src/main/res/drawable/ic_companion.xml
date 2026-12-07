@@ -1,9 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- a phone outline on a white circle, in the family's slate blue -->
+<!-- The KiteOS kite (artwork/logo.svg in kite-os, "Facets": four facets,
+     each its own gradient, and a curved tail) on the white circle the
+     owner's app icons share. Path coordinates are the logo's own 512 grid,
+     scaled into the 108 dp icon by the group. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <path android:fillColor="#FFFFFF" android:pathData="M54,6a48,48 0,1 1,0 96a48,48 0,1 1,0 -96z" />
-    <path android:fillColor="#3D5A80"
-        android:pathData="M40,26h28a6,6 0,0 1,6 6v44a6,6 0,0 1,-6 6h-28a6,6 0,0 1,-6 -6v-44a6,6 0,0 1,6 -6zM40,32v40h28v-40zM50,75h8v3h-8z" />
+    <group android:scaleX="0.14" android:scaleY="0.14"
+        android:translateX="18.16" android:translateY="17.18">
+        <path android:pathData="M256,36 L404,186 L256,186 Z"
+            android:strokeWidth="10" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="256" android:startY="36"
+                    android:endX="404" android:endY="186"
+                    android:startColor="#7DD3FC" android:endColor="#38BDF8" />
+            </aapt:attr>
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="256" android:startY="36"
+                    android:endX="404" android:endY="186"
+                    android:startColor="#7DD3FC" android:endColor="#38BDF8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M404,186 L256,420 L256,186 Z"
+            android:strokeWidth="10" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="256" android:startY="186"
+                    android:endX="404" android:endY="420"
+                    android:startColor="#6366F1" android:endColor="#4338CA" />
+            </aapt:attr>
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="256" android:startY="186"
+                    android:endX="404" android:endY="420"
+                    android:startColor="#6366F1" android:endColor="#4338CA" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M256,420 L108,186 L256,186 Z"
+            android:strokeWidth="10" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="256" android:startY="186"
+                    android:endX="108" android:endY="420"
+                    android:startColor="#8B5CF6" android:endColor="#6D28D9" />
+            </aapt:attr>
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="256" android:startY="186"
+                    android:endX="108" android:endY="420"
+                    android:startColor="#8B5CF6" android:endColor="#6D28D9" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M108,186 L256,36 L256,186 Z"
+            android:strokeWidth="10" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="256" android:startY="36"
+                    android:endX="108" android:endY="186"
+                    android:startColor="#0EA5E9" android:endColor="#3B82F6" />
+            </aapt:attr>
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="256" android:startY="36"
+                    android:endX="108" android:endY="186"
+                    android:startColor="#0EA5E9" android:endColor="#3B82F6" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M256,424 C226,450 292,462 258,490"
+            android:strokeWidth="12" android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="0" android:startY="424"
+                    android:endX="0" android:endY="490"
+                    android:startColor="#8B5CF6" android:endColor="#EC4899" />
+            </aapt:attr>
+        </path>
+    </group>
 </vector>

@@ -78,12 +78,20 @@ class SetupActivity : Activity() {
     private fun showStatus() {
         val developer = global(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED) == 1
         val wireless = global(ADB_WIFI_ENABLED)
-        status.text = when {
+        val now = when {
             !developer -> getString(R.string.setup_status_no_developer)
             wireless == 1 -> getString(R.string.setup_status_on)
             wireless == 0 -> getString(R.string.setup_status_off)
             else -> getString(R.string.setup_status_unknown)   // this Android does not say
         }
+        val auto = getString(
+            when {
+                !AutoConnect.allowed(this) -> R.string.setup_auto_not_yet
+                AutoConnect.isOn(this) -> R.string.setup_auto_on
+                else -> R.string.setup_auto_off
+            }
+        )
+        status.text = "$now\n$auto"
     }
 
     /** A Settings.Global number, or null when this Android will not tell an app. */
