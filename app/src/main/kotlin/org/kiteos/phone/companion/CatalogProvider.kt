@@ -46,7 +46,10 @@ class CatalogProvider : ContentProvider() {
                 // lock: the accessibility service runs, so the computer signals
                 // CONNECTED instead of opening the keep-awake screen itself
                 val state = "{\"auto_connect\":${AutoConnect.isOn(context!!)}," +
-                    "\"lock\":${KiteService.running}}"
+                    "\"lock\":${KiteService.running}," +
+                    // the companion switches USB debugging on with the cable
+                    // itself: the computer leaves it alone
+                    "\"usb_on_demand\":true}"
                 pipe { it.write(state.toByteArray()) }
             }
             segments.size == 2 && segments[0] == "icons" -> {

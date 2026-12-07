@@ -46,9 +46,11 @@ import java.net.Inet4Address
  *    access),
  *  - a computer's USB cable goes in (USB power, not a charger),
  *  - the tile is tapped while it rests;
- * and off again (USB debugging off, which takes Wireless debugging with it)
- * when no computer has come OPEN_FOR_MS after it opened, LET_GO_MS after
- * the computer let go, or when the phone has neither Wi-Fi nor the cable.
+ * and off again when no computer has come OPEN_FOR_MS after it opened,
+ * LET_GO_MS after the computer let go, or when the phone has neither Wi-Fi
+ * nor the cable. USB debugging is on only while a computer's USB cable is
+ * plugged in (owner, 2026-12-08); Android keeps it apart from Wireless
+ * debugging, which carries on without it.
  * The waits are KiteService's (two delayed checks, nothing polls).
  */
 object AutoConnect {
@@ -89,6 +91,7 @@ object AutoConnect {
         if (isOn(context)) {
             listen(context)
             if (wanted(context) || onKnownWifi(context)) open(context)
+            else setGlobal(context, ADB_ENABLED, false)
         }
     }
 
@@ -101,7 +104,7 @@ object AutoConnect {
         if (!isOn(context)) return
         prefs(context).edit().putBoolean(KEY_WANTED, true).apply()
         Log.i(TAG, "debugging on")
-        setGlobal(context, ADB_ENABLED, true)
+        setGlobal(context, ADB_ENABLED, onUsb(context))     // USB debugging only on the cable
         if (onWifi(context)) wireless(context, true)
         KiteService.opened()
     }
@@ -113,6 +116,12 @@ object AutoConnect {
         wireless(context, false)
         setGlobal(context, ADB_ENABLED, false)
         Log.i(TAG, "debugging off: no computer wants it")
+    }
+
+    /** A computer's USB cable came out: USB debugging off (Wireless
+     * debugging carries on without it). */
+    fun usbGone(context: Context) {
+        if (isOn(context)) setGlobal(context, ADB_ENABLED, false)
     }
 
     /** Wireless debugging went off: on again while debugging is open and

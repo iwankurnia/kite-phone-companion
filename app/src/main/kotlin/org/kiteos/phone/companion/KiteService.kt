@@ -84,6 +84,7 @@ class KiteService : AccessibilityService() {
                     if (AutoConnect.onUsb(this@KiteService)) AutoConnect.open(this@KiteService)
                 }, 1500)
                 Intent.ACTION_POWER_DISCONNECTED -> handler.postDelayed({
+                    AutoConnect.usbGone(this@KiteService)
                     if (!isConnected() && !AutoConnect.onKnownWifi(this@KiteService)) {
                         AutoConnect.close(this@KiteService)
                     }
