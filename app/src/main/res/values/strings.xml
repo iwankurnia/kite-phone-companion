@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">KiteOS Phone companion</string>
-    <string name="awake_text">This phone is connected to your KiteOS computer.\n\nTap anywhere to use the phone here.</string>
+    <string name="awake_text">This phone is connected to your KiteOS computer.\n\nPress Back to use the phone here.</string>
     <string name="setup_label">KiteOS Phone</string>
     <string name="setup_title">Connect to your KiteOS computer</string>
     <string name="setup_status_no_developer">○  Developer options are off</string>

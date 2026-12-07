@@ -66,7 +66,8 @@ class AwakeActivity : Activity() {
         // a black screen kept on: as dim as it goes, for the phone's battery
         window.attributes = window.attributes.apply { screenBrightness = 0.01f }
         // Not full screen: the system bars stay (black), so the Back gesture
-        // works on the first swipe; a tap anywhere gives the phone back too.
+        // works on the first swipe. A tap does nothing (owner, 2026-12-07):
+        // only Back gives the phone back.
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         setContentView(TextView(this).apply {
@@ -76,7 +77,6 @@ class AwakeActivity : Activity() {
             gravity = Gravity.CENTER
             textSize = 18f
             setPadding(48, 48, 48, 48)
-            setOnClickListener { finish() }
         })
         val filter = IntentFilter(ACTION_RENEW).apply { addAction(ACTION_STOP) }
         if (Build.VERSION.SDK_INT >= 33) {
