@@ -21,6 +21,9 @@ import java.io.OutputStream
  *
  *   content://org.kiteos.phone.companion/catalog          JSON list of the apps a person can open
  *   content://org.kiteos.phone.companion/icon/<package>   that app's icon, 128 px PNG
+ *   content://org.kiteos.phone.companion/icons/<a>+<b>+...  several icons in one read (a round
+ *       trip each over Wi-Fi took minutes for a phone's apps): for each app found, its name's
+ *       length (4 bytes, big-endian), the name, the PNG's length (4 bytes), the PNG
  *
  * The manifest lets only holders of android.permission.DUMP read them: adb's
  * shell has it, ordinary apps cannot. Nothing is kept or sent anywhere.
@@ -45,6 +48,28 @@ class CatalogProvider : ContentProvider() {
                 val state = "{\"auto_connect\":${AutoConnect.isOn(context!!)}," +
                     "\"lock\":${KiteService.running}}"
                 pipe { it.write(state.toByteArray()) }
+            }
+            segments.size == 2 && segments[0] == "icons" -> {
+                val wanted = segments[1].split('+').filter { PACKAGE.matches(it) }.take(MAX_BUNDLE)
+                val known = launchable().map { it.packageName }.toSet()
+                pipe { out ->
+                    val data = java.io.DataOutputStream(out)
+                    for (pkg in wanted) {
+                        if (pkg !in known) continue
+                        val png = java.io.ByteArrayOutputStream()
+                        try {
+                            writeIcon(pkg, png)
+                        } catch (e: Exception) {
+                            continue
+                        }
+                        val name = pkg.toByteArray(Charsets.UTF_8)
+                        data.writeInt(name.size)
+                        data.write(name)
+                        data.writeInt(png.size())
+                        png.writeTo(data)
+                    }
+                    data.flush()
+                }
             }
             segments.size == 2 && segments[0] == "icon" && PACKAGE.matches(segments[1]) -> {
                 val pkg = segments[1]
@@ -122,6 +147,7 @@ class CatalogProvider : ContentProvider() {
 
     companion object {
         const val ICON = 128
+        const val MAX_BUNDLE = 60     // icons in one read (about 1 MB)
         val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
     }
 }
