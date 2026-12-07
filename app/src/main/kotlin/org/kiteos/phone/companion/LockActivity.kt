@@ -102,27 +102,31 @@ class LockActivity : ComponentActivity() {
         window.attributes = window.attributes.apply { screenBrightness = 0.01f }
         setContent {
             BackHandler(enabled = true) {}            // Back does nothing here
-            Lock(onUnlock = { finish() })
+            Lock(onUnlock = { finish() }, onShown = { bars(it) })
         }
-        fullScreen()
-    }
-
-    /** Full screen: no status bar, no navigation handle, the camera cutout
-     * used too, so the whole panel is black (their icons would burn in).
-     * A swipe from an edge shows the bars for a moment; they hide again. */
-    private fun fullScreen() {
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
+    }
+
+    private var barsShown = true
+
+    /** The status bar and navigation handle are there while the lock shows
+     * (owner, 2026-12-08) and hidden while it is black, so the whole panel
+     * is dark then (their icons would burn in). The camera cutout is used
+     * too. A swipe from an edge shows them for a moment. */
+    private fun bars(show: Boolean) {
+        barsShown = show
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
+            if (show) show(WindowInsetsCompat.Type.systemBars())
+            else hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) fullScreen()
+        if (hasFocus) bars(barsShown)
     }
 
     override fun onResume() {
@@ -166,7 +170,7 @@ private const val SHIFT_PX = 24
  * again), a few pixels off from last time, then it fades back to black.
  */
 @Composable
-private fun Lock(onUnlock: () -> Unit) {
+private fun Lock(onUnlock: () -> Unit, onShown: (Boolean) -> Unit) {
     val context = LocalContext.current
     // times shown: it starts shown (owner, 2026-12-08), then fades to black; each tap shows it again
     var shows by remember { mutableIntStateOf(1) }
@@ -182,6 +186,7 @@ private fun Lock(onUnlock: () -> Unit) {
             visible = false
         }
     }
+    LaunchedEffect(visible) { onShown(visible) }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
