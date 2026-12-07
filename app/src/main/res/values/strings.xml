@@ -16,7 +16,7 @@
     <string name="setup_open_developer">Open Developer options</string>
     <string name="setup_step_pair">Pair once: on the computer open Phone › Pair a phone; on the phone tap Wireless debugging › Pair device with QR code and scan the code on the computer\'s screen.</string>
     <string name="setup_step_trust">When the phone asks, choose Always allow on this network. From then on the phone reconnects whenever both are on that network.</string>
-    <string name="setup_step_tile">Let it connect by itself: edit Quick Settings, add the KiteOS tile and switch it on. Whenever the phone joins Wi-Fi, also after a restart, KiteOS Phone switches Wireless debugging on, and the computer finds the phone without pairing again. The first time on a new network, Android asks whether to allow it there.</string>
+    <string name="setup_step_tile">Let it connect by itself: edit Quick Settings, add the KiteOS tile and switch it on. Whenever the phone joins Wi-Fi, also after a restart, KiteOS Phone switches Wireless debugging on, and the computer finds the phone without pairing again. The first time on a new network, Android asks whether to allow it there. While the phone is connected it does not lock by itself: a dark KiteOS screen keeps it awake, and Back gives you the phone.</string>
     <string name="setup_step_again">Without the tile: after a restart or a new Wi-Fi network, switch Wireless debugging on again in Developer options (Developer options › Quick settings developer tiles adds a one-tap Wireless debugging tile).</string>
     <string name="tile_label">KiteOS</string>
     <string name="tile_on">Connects by itself</string>

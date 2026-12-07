@@ -35,6 +35,10 @@ import android.widget.TextView
  *
  * Direct-boot aware: it uses no storage, and a phone restarted but not yet
  * unlocked can still be kept awake.
+ *
+ * With auto-connect on (the KiteOS tile), KiteOS also keeps it up the whole
+ * time the phone is connected, so an idle phone neither sleeps nor locks by
+ * itself. Its screen runs at the lowest brightness either way.
  */
 class AwakeActivity : Activity() {
 
@@ -59,6 +63,8 @@ class AwakeActivity : Activity() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // a black screen kept on: as dim as it goes, for the phone's battery
+        window.attributes = window.attributes.apply { screenBrightness = 0.01f }
         setContentView(TextView(this).apply {
             text = getString(R.string.awake_text)
             setTextColor(Color.rgb(140, 140, 140))
