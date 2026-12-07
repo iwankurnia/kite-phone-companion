@@ -26,7 +26,11 @@ import android.util.Log
  *
  * Nothing runs in between: Android delivers "the phone is on Wi-Fi" to
  * WifiReceiver through a PendingIntent network request, also while the
- * companion is not running; BootReceiver registers it again after a restart.
+ * companion is not running. Android drops that request when the phone
+ * restarts and when the companion is updated (found on the Infinix,
+ * 2026-12-07), so BootReceiver registers it again after either, and so does
+ * every read of the state by the computer (registering is idempotent: the
+ * same PendingIntent replaces the earlier request).
  * The first time on a new network Android itself asks whether to allow
  * Wireless debugging there ("Always allow on this network").
  */
@@ -129,9 +133,11 @@ class WifiReceiver : BroadcastReceiver() {
     }
 }
 
-/** A restart forgets network requests: register again. */
+/** A restart or an update of the companion forgets network requests: register again. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) AutoConnect.restore(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        ) AutoConnect.restore(context)
     }
 }

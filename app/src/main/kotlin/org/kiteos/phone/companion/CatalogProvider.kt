@@ -36,8 +36,11 @@ class CatalogProvider : ContentProvider() {
             segments == listOf("catalog") -> pipe { writeCatalog(it) }
             // what the computer asks before keeping the phone awake while it
             // is connected: {"auto_connect": true|false}
-            segments == listOf("state") -> pipe {
-                it.write("{\"auto_connect\":${AutoConnect.isOn(context!!)}}".toByteArray())
+            segments == listOf("state") -> {
+                // the computer asks on every connection: a good moment to make
+                // sure the Wi-Fi request is still registered
+                AutoConnect.restore(context!!)
+                pipe { it.write("{\"auto_connect\":${AutoConnect.isOn(context!!)}}".toByteArray()) }
             }
             segments.size == 2 && segments[0] == "icon" && PACKAGE.matches(segments[1]) -> {
                 val pkg = segments[1]
