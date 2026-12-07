@@ -63,12 +63,16 @@ class KiteService : AccessibilityService() {
 
     /** Debugging open and no computer: close it (AutoConnect). */
     private val closeCheck = Runnable {
+        Log.i(TAG, "close check: connected=${isConnected()} wanted=${AutoConnect.wanted(this)}")
         if (!isConnected() && AutoConnect.wanted(this)) AutoConnect.close(this)
     }
 
     private fun closeLater(ms: Long) {
         handler.removeCallbacks(closeCheck)
-        if (AutoConnect.wanted(this)) handler.postDelayed(closeCheck, ms)
+        if (AutoConnect.wanted(this)) {
+            handler.postDelayed(closeCheck, ms)
+            Log.i(TAG, "debugging closes in ${ms / 60_000} min unless a computer connects")
+        }
     }
 
     /** A computer's USB cable in: open; out, with no computer and no
@@ -247,6 +251,7 @@ class KiteService : AccessibilityService() {
         handler.removeCallbacks(lapse)
         handler.postDelayed(lapse, seconds * 1000L)
         if (!was) {
+            Log.i(TAG, "computer connected")
             // on demand: this network is one to open on, and debugging is
             // the computer's now (closed again after it lets go)
             AutoConnect.remember(this)
@@ -296,7 +301,10 @@ class KiteService : AccessibilityService() {
         streaming(false)
         val was = isConnected()
         connectedUntil = 0
-        if (was) closeLater(AutoConnect.LET_GO_MS)
+        if (was) {
+            Log.i(TAG, "computer let go")
+            closeLater(AutoConnect.LET_GO_MS)
+        }
         handler.removeCallbacks(lapse)
         handler.removeCallbacks(idleCheck)
         LockActivity.close()

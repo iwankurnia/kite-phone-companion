@@ -100,6 +100,7 @@ object AutoConnect {
     fun open(context: Context) {
         if (!isOn(context)) return
         prefs(context).edit().putBoolean(KEY_WANTED, true).apply()
+        Log.i(TAG, "debugging on")
         setGlobal(context, ADB_ENABLED, true)
         if (onWifi(context)) wireless(context, true)
         KiteService.opened()
