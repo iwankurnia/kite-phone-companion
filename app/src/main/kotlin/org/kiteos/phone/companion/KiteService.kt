@@ -10,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -51,10 +52,13 @@ class KiteService : AccessibilityService() {
     private val signals = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                ACTION_CONNECTED -> connected(
-                    intent.getIntExtra("for", DEFAULT_FOR).coerceIn(30, 3600),
-                    intent.getStringExtra("name") ?: "",
-                )
+                ACTION_CONNECTED -> {
+                    connected(
+                        intent.getIntExtra("for", DEFAULT_FOR).coerceIn(30, 3600),
+                        intent.getStringExtra("name") ?: "",
+                    )
+                    streaming(intent.getBooleanExtra("streaming", false))
+                }
                 ACTION_DISCONNECTED -> disconnected()
             }
         }
@@ -105,6 +109,7 @@ class KiteService : AccessibilityService() {
 
     override fun onDestroy() {
         running = false
+        streaming(false)
         handler.removeCallbacksAndMessages(null)
         contentResolver.unregisterContentObserver(debugging)
         try { unregisterReceiver(signals) } catch (e: IllegalArgumentException) {}
@@ -129,7 +134,38 @@ class KiteService : AccessibilityService() {
         }
     }
 
+    // ------------------------------------------------------------ streaming
+    /** While the computer shows this phone's apps: Wi-Fi power saving off
+     * (a low-latency lock, as games and video calls use). With it on, the
+     * phone answered anywhere from 8 to 420 ms on a 2.4 GHz network and the
+     * windows stuttered (2026-12-08). Only while windows are open: it costs
+     * the phone's battery. */
+    private var wifiLocks: List<WifiManager.WifiLock> = emptyList()
+
+    private fun streaming(on: Boolean) {
+        if (on && wifiLocks.isEmpty()) {
+            val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
+            val locks = mutableListOf<WifiManager.WifiLock>()
+            @Suppress("DEPRECATION")
+            for (mode in listOf(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, WifiManager.WIFI_MODE_FULL_HIGH_PERF)) {
+                try {
+                    val lock = wifi.createWifiLock(mode, "KiteOS:streaming")
+                    lock.setReferenceCounted(false)
+                    lock.acquire()
+                    locks.add(lock)
+                } catch (e: RuntimeException) {}
+            }
+            wifiLocks = locks
+        } else if (!on && wifiLocks.isNotEmpty()) {
+            for (lock in wifiLocks) {
+                try { if (lock.isHeld) lock.release() } catch (e: RuntimeException) {}
+            }
+            wifiLocks = emptyList()
+        }
+    }
+
     private fun disconnected() {
+        streaming(false)
         connectedUntil = 0
         handler.removeCallbacks(lapse)
         handler.removeCallbacks(idleCheck)
