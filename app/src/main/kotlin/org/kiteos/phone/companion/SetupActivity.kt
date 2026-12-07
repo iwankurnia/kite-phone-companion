@@ -56,6 +56,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -130,7 +131,7 @@ class SetupActivity : ComponentActivity() {
                 // reading tick: every change (back from Android's settings, a
                 // button) works the steps out again
                 val index = tick.let { steps.indexOfFirst { step -> !step.done() } }
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                     AnimatedContent(
                         targetState = index,
                         transitionSpec = {
@@ -153,11 +154,16 @@ class SetupActivity : ComponentActivity() {
 
     // ------------------------------------------------------------- screens
     @Composable
-    private fun Page(content: @Composable () -> Unit, bottom: @Composable () -> Unit) {
+    private fun Page(
+        top: @Composable () -> Unit = {},
+        content: @Composable () -> Unit,
+        bottom: @Composable () -> Unit,
+    ) {
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            top()
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -196,11 +202,14 @@ class SetupActivity : ComponentActivity() {
 
     @Composable
     private fun Hero(icon: ImageVector?, colour: Color? = null, iconScale: Float = 1f) {
+        if (icon == null) {
+            // the kite: its icon is a white circle already
+            Image(painterResource(R.drawable.ic_companion), null, Modifier.size(184.dp))
+            return
+        }
         val bg = colour ?: MaterialTheme.colorScheme.primaryContainer
         Box(Modifier.size(168.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-            if (icon == null) {
-                Image(painterResource(R.drawable.ic_companion), null, Modifier.size(168.dp))
-            } else {
+            run {
                 Icon(icon, null, Modifier.size(84.dp).scale(iconScale),
                     tint = if (colour != null) Color.White else MaterialTheme.colorScheme.onPrimaryContainer)
             }
@@ -211,9 +220,8 @@ class SetupActivity : ComponentActivity() {
     private fun StepPage(index: Int) {
         val step = steps[index]
         Page(
+            top = { Header(index) },
             content = {
-                Header(index)
-                Spacer(Modifier.height(48.dp))
                 Hero(step.icon)
                 Spacer(Modifier.height(40.dp))
                 Text(stringResource(step.title), style = MaterialTheme.typography.headlineMedium,
