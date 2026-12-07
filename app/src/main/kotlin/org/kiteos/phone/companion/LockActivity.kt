@@ -15,13 +15,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.IntOffset
-import kotlin.random.Random
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -161,13 +158,12 @@ class LockActivity : ComponentActivity() {
 
 private val Soft = Color(0xFFE6E6EA)
 private const val SHOW_MS = 8000L
-private const val SHIFT_PX = 24
 
 /**
  * Shown when it appears, then black: on an AMOLED screen black pixels are
  * off, so nothing burns in and it costs next to nothing. A tap shows the
  * clock, the kite and the unlock pill again for SHOW_MS (each tap starts it
- * again), a few pixels off from last time, then it fades back to black.
+ * again), in the same place (owner, 2026-12-08), then it fades back to black.
  */
 @Composable
 private fun Lock(onUnlock: () -> Unit, onShown: (Boolean) -> Unit) {
@@ -175,10 +171,6 @@ private fun Lock(onUnlock: () -> Unit, onShown: (Boolean) -> Unit) {
     // times shown: it starts shown (owner, 2026-12-08), then fades to black; each tap shows it again
     var shows by remember { mutableIntStateOf(1) }
     var visible by remember { mutableStateOf(false) }
-    val shift = remember(shows) {
-        if (shows == 0) IntOffset.Zero
-        else IntOffset(Random.nextInt(-SHIFT_PX, SHIFT_PX + 1), Random.nextInt(-SHIFT_PX, SHIFT_PX + 1))
-    }
     LaunchedEffect(shows) {
         if (shows > 0) {
             visible = true
@@ -194,7 +186,7 @@ private fun Lock(onUnlock: () -> Unit, onShown: (Boolean) -> Unit) {
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         AnimatedVisibility(visible, enter = fadeIn(tween(250)), exit = fadeOut(tween(600)),
-            modifier = Modifier.fillMaxSize().offset { shift }) {
+            modifier = Modifier.fillMaxSize()) {
             // the clock moves on at each new minute, and only while shown
             val now by produceState(System.currentTimeMillis()) {
                 while (true) {
