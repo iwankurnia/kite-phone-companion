@@ -29,9 +29,6 @@
     <!-- setup asks Android's own "let it run in the background?" question -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- ring, vibrate or silent from the computer's Phone app (silent changes Do
-         Not Disturb, which the computer's notification access allows) -->
-    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- the sizes of apps' data for the computer's app manager; the computer
          grants it with appops (without it only the apps' own size is given) -->
     <uses-permission
@@ -120,7 +117,7 @@
             </intent-filter>
         </service>
 
-        <!-- what the computer asks: the ringer, a notification closed or one of its
+        <!-- what the computer asks: a notification closed or one of its
              buttons pressed there (only adb's shell holds DUMP) -->
         <receiver
             android:name=".CommandReceiver"

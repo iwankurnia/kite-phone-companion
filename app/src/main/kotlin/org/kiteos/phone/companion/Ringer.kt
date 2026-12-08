@@ -5,8 +5,8 @@ import android.media.AudioManager
 import android.util.Log
 
 /**
- * Ring, vibrate or silent, for the KiteOS computer's Phone app, and vibrate
- * while a computer is connected (owner, 2026-12-08): when the computer
+ * The ringer as it is (the computer sets it through the phone's shell), and
+ * vibrate while a computer is connected (owner, 2026-12-08): when the computer
  * connects, a phone that rings is set to vibrate, and when the computer
  * goes (lets go, the phone leaves its Wi-Fi, the word lapses) it rings again.
  * A mode chosen in between (on the phone, or in the Phone app) is left as it
@@ -15,9 +15,6 @@ import android.util.Log
  * What to put back is kept in the companion's preferences, so a phone that
  * restarted or a companion that was stopped while connected still rings
  * again (KiteService puts it back when it starts with no computer).
- *
- * Silent needs Do Not Disturb access on Android; the computer's notification
- * access gives it (a notification listener may change the ringer).
  */
 object Ringer {
     private const val PREFS = "ringer"
