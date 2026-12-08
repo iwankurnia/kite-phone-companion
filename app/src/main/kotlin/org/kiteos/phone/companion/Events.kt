@@ -1,5 +1,11 @@
 package org.kiteos.phone.companion
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import java.io.IOException
 import java.io.OutputStream
@@ -18,13 +24,37 @@ object Events {
     private val streams = mutableListOf<OutputStream>()
 
     /** A new stream for the computer: the read end of a pipe. */
-    fun open(): ParcelFileDescriptor {
+    fun open(context: Context): ParcelFileDescriptor {
         val (reader, writer) = ParcelFileDescriptor.createPipe()
         val out = ParcelFileDescriptor.AutoCloseOutputStream(writer)
         synchronized(streams) { streams.add(out) }
-        // a first line, so the computer knows the stream is live
-        send("{\"type\":\"hello\"}")
+        watchRinger(context.applicationContext)
+        // a first line, so the computer knows the stream is live, with the
+        // ringer as it is now
+        send("{\"type\":\"hello\",\"ringer\":\"${Ringer.current(context)}\"}")
         return reader
+    }
+
+    /** Ring, vibrate or silent changed (on the phone or from the computer):
+     * said at once, so the computer's Phone app shows what the phone has. */
+    private var ringerWatch: BroadcastReceiver? = null
+
+    private fun watchRinger(context: Context) {
+        synchronized(this) {
+            if (ringerWatch != null) return
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, intent: Intent) {
+                    if (listening()) send("{\"type\":\"ringer\",\"mode\":\"${Ringer.current(c)}\"}")
+                }
+            }
+            val filter = IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(receiver, filter)
+            }
+            ringerWatch = receiver
+        }
     }
 
     fun listening(): Boolean = synchronized(streams) { streams.isNotEmpty() }

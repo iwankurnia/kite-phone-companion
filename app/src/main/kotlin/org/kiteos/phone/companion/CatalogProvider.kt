@@ -54,7 +54,7 @@ class CatalogProvider : ContentProvider() {
         val segments = uri.pathSegments
         return when {
             segments == listOf("catalog") -> pipe { writeCatalog(it) }
-            segments == listOf("events") -> Events.open()
+            segments == listOf("events") -> Events.open(context!!)
             segments == listOf("packages") -> pipe { writePackages(it) }
             segments.size == 3 && segments[0] == "media" -> {
                 val offset = segments[1].toIntOrNull()?.coerceAtLeast(0) ?: throw FileNotFoundException("offset")
