@@ -185,11 +185,22 @@ object AutoConnect {
         return "$gw/${v4.prefixLength}"
     }
 
-    /** On a computer's USB cable (USB power; a charger is AC). */
+    /** On a computer's USB cable: the phone's USB is set up by a host (a
+     * charger never does that), or the battery says USB power. A laptop's
+     * USB-C port that gives 3 A makes the phone say "AC powered", as a wall
+     * charger does (found 2026-12-08 on the Sharp Sense 10 and the Fujitsu:
+     * USB debugging stayed off and the phone stayed on Wi-Fi with the cable in). */
     fun onUsb(context: Context): Boolean {
+        val usb = context.registerReceiver(null, android.content.IntentFilter(USB_STATE))
+        if (usb != null && usb.getBooleanExtra("connected", false) && usb.getBooleanExtra("configured", false)) {
+            return true
+        }
         val battery = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         return battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == BatteryManager.BATTERY_PLUGGED_USB
     }
+
+    /** Android's own (sticky) USB state broadcast: "connected", "configured". */
+    const val USB_STATE = "android.hardware.usb.action.USB_STATE"
 
     private fun setGlobal(context: Context, name: String, on: Boolean) {
         try {

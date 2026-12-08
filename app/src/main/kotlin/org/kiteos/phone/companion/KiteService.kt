@@ -85,9 +85,11 @@ class KiteService : AccessibilityService() {
     private val power = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_POWER_CONNECTED -> handler.postDelayed({
+                // a computer may take a few seconds to set the phone's USB up:
+                // looked at again a little later
+                Intent.ACTION_POWER_CONNECTED -> for (wait in listOf(1500L, 5000L)) handler.postDelayed({
                     if (AutoConnect.onUsb(this@KiteService)) AutoConnect.open(this@KiteService)
-                }, 1500)
+                }, wait)
                 Intent.ACTION_POWER_DISCONNECTED -> handler.postDelayed({
                     AutoConnect.usbGone(this@KiteService)
                     if (!isConnected() && !AutoConnect.onKnownWifi(this@KiteService)) {
