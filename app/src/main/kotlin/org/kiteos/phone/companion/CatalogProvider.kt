@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.database.Cursor
+import android.app.WallpaperManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
@@ -21,6 +22,8 @@ import java.io.OutputStream
  *
  *   content://org.kiteos.phone.companion/catalog          JSON list of the apps a person can open
  *   content://org.kiteos.phone.companion/icon/<package>   that app's icon, 128 px PNG
+ *   content://org.kiteos.phone.companion/wallpaper        the home screen's wallpaper, JPEG,
+ *       WALLPAPER px high (the computer's Phone app draws the phone with it)
  *   content://org.kiteos.phone.companion/icons/<a>+<b>+...  several icons in one read (a round
  *       trip each over Wi-Fi took minutes for a phone's apps): for each app found, its name's
  *       length (4 bytes, big-endian), the name, the PNG's length (4 bytes), the PNG
@@ -51,6 +54,24 @@ class CatalogProvider : ContentProvider() {
                     // itself: the computer leaves it alone
                     "\"usb_on_demand\":true}"
                 pipe { it.write(state.toByteArray()) }
+            }
+            segments == listOf("wallpaper") -> {
+                val drawable = try {
+                    WallpaperManager.getInstance(context!!).drawable
+                } catch (e: Exception) {
+                    null                                   // not allowed, or a live wallpaper
+                } ?: throw FileNotFoundException("wallpaper")
+                pipe { out ->
+                    val w = drawable.intrinsicWidth.coerceAtLeast(1)
+                    val h = drawable.intrinsicHeight.coerceAtLeast(1)
+                    val outH = minOf(WALLPAPER, h)
+                    val outW = (w.toLong() * outH / h).toInt().coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                    drawable.setBounds(0, 0, outW, outH)
+                    drawable.draw(Canvas(bitmap))
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                    bitmap.recycle()
+                }
             }
             segments.size == 2 && segments[0] == "icons" -> {
                 val wanted = segments[1].split('+').filter { PACKAGE.matches(it) }.take(MAX_BUNDLE)
@@ -151,6 +172,7 @@ class CatalogProvider : ContentProvider() {
     companion object {
         const val ICON = 128
         const val MAX_BUNDLE = 60     // icons in one read (about 1 MB)
+        const val WALLPAPER = 480     // the wallpaper's height for the computer, px
         val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
     }
 }

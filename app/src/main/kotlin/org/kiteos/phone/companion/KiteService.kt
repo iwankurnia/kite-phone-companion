@@ -43,6 +43,9 @@ import android.view.accessibility.AccessibilityWindowInfo
  *    minute and lapsing after the time it gives; Wi-Fi going away or a
  *    DISCONNECTED broadcast end it at once.
  *
+ * 5. While the computer mirrors the phone's own screen (MIRROR, on=true) the
+ *    KiteOS lock is closed and stays away (it would be what the mirror
+ *    shows); when the mirror closes (on=false) the lock shows again at once.
  * 4. Debugging on demand (AutoConnect): opened on a remembered Wi-Fi, a
  *    computer's USB cable or the tile, and closed when no computer comes
  *    within OPEN_FOR_MS or LET_GO_MS after it let go (one delayed check),
@@ -104,6 +107,7 @@ class KiteService : AccessibilityService() {
                     streaming(intent.getBooleanExtra("streaming", false))
                 }
                 ACTION_DISCONNECTED -> disconnected()
+                ACTION_MIRROR -> mirror(intent.getBooleanExtra("on", false))
             }
         }
     }
@@ -111,7 +115,10 @@ class KiteService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         running = true
-        val filter = IntentFilter(ACTION_CONNECTED).apply { addAction(ACTION_DISCONNECTED) }
+        val filter = IntentFilter(ACTION_CONNECTED).apply {
+            addAction(ACTION_DISCONNECTED)
+            addAction(ACTION_MIRROR)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(signals, filter, PERMISSION, null, Context.RECEIVER_EXPORTED)
         } else {
@@ -300,6 +307,7 @@ class KiteService : AccessibilityService() {
 
     private fun disconnected() {
         streaming(false)
+        mirroring = false
         val was = isConnected()
         connectedUntil = 0
         if (was) {
@@ -327,8 +335,22 @@ class KiteService : AccessibilityService() {
         handler.postDelayed(idleCheck, maxOf(0L, wait))
     }
 
+    /** The computer mirrors the phone's own screen: no lock while it does;
+     * the lock back at once when it stops. */
+    private fun mirror(on: Boolean) {
+        mirroring = on
+        if (on) {
+            handler.removeCallbacks(idleCheck)
+            LockActivity.close()
+        } else if (isConnected() && !LockActivity.showing) {
+            lastActivity = SystemClock.elapsedRealtime()
+            startActivity(Intent(this, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        Log.i(TAG, "mirroring=$on")
+    }
+
     private fun checkIdle() {
-        if (!isConnected() || LockActivity.showing) return
+        if (!isConnected() || LockActivity.showing || mirroring) return
         val quiet = SystemClock.elapsedRealtime() - lastActivity
         if (quiet < idleLimit()) {
             scheduleIdle()
@@ -382,6 +404,7 @@ class KiteService : AccessibilityService() {
     companion object {
         const val ACTION_CONNECTED = "org.kiteos.phone.companion.CONNECTED"
         const val ACTION_DISCONNECTED = "org.kiteos.phone.companion.DISCONNECTED"
+        const val ACTION_MIRROR = "org.kiteos.phone.companion.MIRROR"
         const val PERMISSION = "android.permission.DUMP"
         const val DEFAULT_FOR = 75
         const val MIN_IDLE = 10_000L
@@ -392,6 +415,7 @@ class KiteService : AccessibilityService() {
         const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
 
         @Volatile var running = false
+        @Volatile var mirroring = false
         @Volatile private var instance: KiteService? = null
 
         /** Debugging was opened: closed again if no computer comes. */
