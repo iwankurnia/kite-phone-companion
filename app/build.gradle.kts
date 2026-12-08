@@ -55,6 +55,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // ClipBridge's clipboard listener (src/main/aidl)
+        aidl = true
     }
 }
 

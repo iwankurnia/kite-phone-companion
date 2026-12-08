@@ -104,6 +104,13 @@ class KiteService : AccessibilityService() {
                         intent.getIntExtra("for", DEFAULT_FOR).coerceIn(30, 3600),
                         intent.getStringExtra("name") ?: "",
                     )
+                    // vibrate while connected (the computer's setting, sent
+                    // with every renewal: switched off, it rings again)
+                    if (intent.getBooleanExtra("vibrate", false)) {
+                        Ringer.vibrateWhileConnected(this@KiteService)
+                    } else {
+                        Ringer.restoreAfterConnection(this@KiteService)
+                    }
                     streaming(intent.getBooleanExtra("streaming", false))
                 }
                 ACTION_DISCONNECTED -> disconnected()
@@ -137,6 +144,8 @@ class KiteService : AccessibilityService() {
         watchWirelessDebugging()
         AutoConnect.restore(this)
         if (AutoConnect.wanted(this) && !isConnected()) closeLater(AutoConnect.OPEN_FOR_MS)
+        // stopped or restarted while a computer was connected: ring again
+        if (!isConnected()) Ringer.restoreAfterConnection(this)
     }
 
     /** Wireless debugging switched off (by hand, or Android on a Wi-Fi
@@ -317,6 +326,7 @@ class KiteService : AccessibilityService() {
         handler.removeCallbacks(lapse)
         handler.removeCallbacks(idleCheck)
         LockActivity.close()
+        Ringer.restoreAfterConnection(this)
     }
 
     // ---------------------------------------------------------------- idle

@@ -267,6 +267,10 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
-        ) AutoConnect.restore(context)
+        ) {
+            AutoConnect.restore(context)
+            // no computer survives a restart: a phone put on vibrate for one rings again
+            if (intent.action == Intent.ACTION_BOOT_COMPLETED) Ringer.restoreAfterConnection(context)
+        }
     }
 }

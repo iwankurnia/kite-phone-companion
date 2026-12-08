@@ -7,6 +7,8 @@
     <string name="service_label">KiteOS Phone</string>
     <string name="service_description">Keeps this phone awake and shows the KiteOS lock while your KiteOS computer is connected, switches Wireless debugging on when the phone joins Wi-Fi, and turns the Up and Down keys into swipes in the phone apps shown on your computer. It notices that something happened on the screen, and looks at which window has the focus and whether you are typing in a text field; it reads nothing else.</string>
 
+    <string name="notifications_label">KiteOS Phone notifications</string>
+
     <string name="tile_label">KiteOS</string>
     <string name="tile_on">Ready to connect</string>
     <string name="tile_resting">Waiting for your Wi-Fi or cable</string>

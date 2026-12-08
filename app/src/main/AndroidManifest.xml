@@ -29,6 +29,15 @@
     <!-- setup asks Android's own "let it run in the background?" question -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- ring, vibrate or silent from the computer's Phone app (silent changes Do
+         Not Disturb, which the computer's notification access allows) -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- the sizes of apps' data for the computer's app manager; the computer
+         grants it with appops (without it only the apps' own size is given) -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
     <!-- to see which apps are on the phone (Android 11+ hides them otherwise) -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -98,6 +107,26 @@
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <receiver android:name=".WifiReceiver" android:exported="false" />
+
+        <!-- the phone's notifications on the computer while it is connected; the
+             computer allows it over adb when its "Phone notifications" setting is on -->
+        <service
+            android:name=".PhoneNotifications"
+            android:exported="true"
+            android:label="@string/notifications_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- what the computer asks: the ringer, a notification closed or one of its
+             buttons pressed there (only adb's shell holds DUMP) -->
+        <receiver
+            android:name=".CommandReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            tools:ignore="ExportedReceiver" />
 
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter>
