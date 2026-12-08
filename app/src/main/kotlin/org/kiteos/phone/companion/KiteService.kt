@@ -249,6 +249,7 @@ class KiteService : AccessibilityService() {
         if (instance === this) instance = null
         try { unregisterReceiver(power) } catch (e: IllegalArgumentException) {}
         streaming(false)
+        holdScreen(false)
         handler.removeCallbacksAndMessages(null)
         contentResolver.unregisterContentObserver(debugging)
         try { unregisterReceiver(signals) } catch (e: IllegalArgumentException) {}
@@ -276,8 +277,37 @@ class KiteService : AccessibilityService() {
         }
         handler.removeCallbacks(closeCheck)
         if (!was) {
-            lastActivity = SystemClock.elapsedRealtime()
+            // the quiet spell counts from the phone's own last activity (kept
+            // while no computer was connected), not from now: a phone already
+            // idle when the computer connects gets the KiteOS lock at once.
+            // Counting from now let Android's screen timeout, which counts
+            // from the last touch, put it to sleep first (owner, 2026-12-08:
+            // it locked with its own lock screen 13 s after connecting)
+            holdScreen(true)
             scheduleIdle()
+        }
+    }
+
+    /** While a computer is connected, Android's screen timeout never puts
+     * the phone to sleep: the KiteOS lock takes its place after the quiet
+     * spell. The power button still does (a screen lock does not stop it). */
+    private var screenLock: PowerManager.WakeLock? = null
+
+    @Suppress("DEPRECATION")
+    private fun holdScreen(on: Boolean) {
+        if (on && screenLock == null) {
+            val power = getSystemService(PowerManager::class.java) ?: return
+            screenLock = try {
+                power.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "KiteOS:connected").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            } catch (e: RuntimeException) {
+                null
+            }
+        } else if (!on) {
+            screenLock?.let { try { if (it.isHeld) it.release() } catch (e: RuntimeException) {} }
+            screenLock = null
         }
     }
 
@@ -316,6 +346,7 @@ class KiteService : AccessibilityService() {
 
     private fun disconnected() {
         streaming(false)
+        holdScreen(false)
         mirroring = false
         val was = isConnected()
         connectedUntil = 0
