@@ -29,8 +29,10 @@ import android.view.accessibility.AccessibilityWindowInfo
  * keeps running, and only to do three things while the owner wants them.
  *
  * 1. While a KiteOS computer is connected, the phone never sleeps or locks
- *    by itself: after a quiet spell (a little shorter than the phone's own
- *    screen timeout) it shows the KiteOS lock (LockActivity), which keeps
+ *    by itself: the KiteOS lock (LockActivity) shows as soon as the computer
+ *    connects and closes as soon as it goes; unlocked in between, it shows
+ *    again after a quiet spell (a little shorter than the phone's own
+ *    screen timeout). The lock keeps
  *    the screen on so the computer's windows of phone apps keep working. A
  *    quiet spell is one with no accessibility event from any app (touches,
  *    scrolling, typing and window changes all send one).
@@ -277,13 +279,16 @@ class KiteService : AccessibilityService() {
         }
         handler.removeCallbacks(closeCheck)
         if (!was) {
-            // the quiet spell counts from the phone's own last activity (kept
-            // while no computer was connected), not from now: a phone already
-            // idle when the computer connects gets the KiteOS lock at once.
-            // Counting from now let Android's screen timeout, which counts
-            // from the last touch, put it to sleep first (owner, 2026-12-08:
-            // it locked with its own lock screen 13 s after connecting)
+            // the KiteOS lock at once when a computer connects (owner,
+            // 2026-12-08: "lock phone directly on connect and release directly
+            // on disconnect"); unlocked while connected, it comes back after
+            // the quiet spell (checkIdle). Android's own screen timeout never
+            // gets in first: it counted from the last touch and put an idle
+            // phone to sleep behind its own lock screen (holdScreen)
             holdScreen(true)
+            if (!mirroring && !LockActivity.showing) {
+                startActivity(Intent(this, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
             scheduleIdle()
         }
     }
