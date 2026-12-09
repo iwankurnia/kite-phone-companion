@@ -236,6 +236,7 @@ class KiteService : AccessibilityService() {
         val all = try { windowsOnAllDisplays } catch (e: RuntimeException) { return }
         val typing = mutableListOf<String>()
         val videos = mutableListOf<String>()
+        val pagers = mutableListOf<String>()
         for (i in 0 until all.size()) {
             if (all.keyAt(i) == android.view.Display.DEFAULT_DISPLAY) continue
             val windows = all.valueAt(i)
@@ -249,19 +250,24 @@ class KiteService : AccessibilityService() {
             if (focus?.isEditable == true) typing.add(pkg)
             val bounds = android.graphics.Rect()
             window.getBoundsInScreen(bounds)
-            if (hasVideo(root, bounds)) videos.add(pkg)
+            val (video, pager) = look(root, bounds)
+            if (video) videos.add(pkg)
+            if (pager) pagers.add(pkg)
         }
-        ShownApps.windows(typing, videos)
+        ShownApps.windows(typing, videos, pagers)
     }
 
-    /** A video view (SurfaceView, TextureView, VideoView) covering at least
-     * half of WINDOW, or a wide one: across (nearly) its whole width, centred
-     * in its middle third and at least a sixth of it (a landscape video shown
-     * full-screen in a tall window: X's player, 488x266 in 488x994, 2026-12-10).
-     * Looked for breadth first among at most VIDEO_NODES views. */
-    private fun hasVideo(root: AccessibilityNodeInfo, window: android.graphics.Rect): Boolean {
+    /** A video element (SurfaceView, TextureView, VideoView) shown in WINDOW,
+     * whatever its shape (owner, 2026-12-10: a landscape video in a tall
+     * window covers only a quarter of it), leaving out ones under
+     * VIDEO_SHARE % of it (thumbnails, previews). Looked for breadth first
+     * among at most VIDEO_NODES views, with a snap pager (isPager) in the same
+     * walk. Returns (video, pager). */
+    private fun look(root: AccessibilityNodeInfo, window: android.graphics.Rect): Pair<Boolean, Boolean> {
         val area = window.width().toLong() * window.height()
-        if (area <= 0) return false
+        if (area <= 0) return false to false
+        var video = false
+        var pager = false
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var seen = 0
@@ -269,16 +275,33 @@ class KiteService : AccessibilityService() {
         while (queue.isNotEmpty() && seen < VIDEO_NODES) {
             val node = queue.removeFirst()
             seen++
-            if (node.className?.toString() in VIDEO_CLASSES) {
+            if (!video && node.className?.toString() in VIDEO_CLASSES && node.isVisibleToUser) {
                 node.getBoundsInScreen(r)
-                val size = r.width().toLong() * r.height()
-                if (size * 2 >= area) return true
-                if (r.width() * 10 >= window.width() * 9 && size * 6 >= area &&
-                    Math.abs(r.centerY() - window.centerY()) * 6 <= window.height()) return true
+                if (r.width().toLong() * r.height() * 100 >= area * VIDEO_SHARE) video = true
             }
+            if (!pager && isPager(node, area)) pager = true
+            if (video && pager) break
             for (c in 0 until node.childCount) {
                 try { node.getChild(c) } catch (e: RuntimeException) { null }?.let { queue.add(it) }
             }
+        }
+        return video to pager
+    }
+
+    /** A snap pager (YouTube's ReelRecyclerView, ViewPager2, Compose's pagers): a scrollable list (it has
+     * collection info, which a plain ScrollView has not) covering at least PAGER_SHARE of the window, whose
+     * visible page fills it (90 % of its width and height). A feed's items are much shorter than the feed. */
+    private fun isPager(node: AccessibilityNodeInfo, area: Long): Boolean {
+        if (!node.isScrollable || node.collectionInfo == null) return false
+        val r = android.graphics.Rect()
+        node.getBoundsInScreen(r)
+        if (r.width().toLong() * r.height() * 100 < area * PAGER_SHARE) return false
+        val c = android.graphics.Rect()
+        for (i in 0 until node.childCount) {
+            val child = try { node.getChild(i) } catch (e: RuntimeException) { null } ?: continue
+            if (!child.isVisibleToUser) continue
+            child.getBoundsInScreen(c)
+            if (c.width() * 10 >= r.width() * 9 && c.height() * 10 >= r.height() * 9) return true
         }
         return false
     }
@@ -596,6 +619,10 @@ class KiteService : AccessibilityService() {
         /** The window in front (FOCUS): looked at this often while it stays there. */
         const val FOCUS_TICK_MS = 1000L
         const val VIDEO_NODES = 600
+        /** A snap pager covers at least this share (%) of the window. */
+        const val PAGER_SHARE = 60L
+        /** A video element counts from this share (%) of the window up (smaller: thumbnails). */
+        const val VIDEO_SHARE = 5L
         val VIDEO_CLASSES = setOf("android.view.SurfaceView", "android.view.TextureView", "android.widget.VideoView")
         const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
 
