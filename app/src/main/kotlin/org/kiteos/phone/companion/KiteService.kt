@@ -177,6 +177,65 @@ class KiteService : AccessibilityService() {
         if (event?.packageName == packageName) return       // the lock itself is no activity
         lastActivity = SystemClock.elapsedRealtime()
         if (isConnected()) scheduleIdle()
+        if (event != null && event.eventType and APPS_EVENTS != 0 && isStreaming && Events.listening()) checkAppsSoon()
+    }
+
+    // ----------------------------- the computer's app windows (ShownApps)
+    private val appsCheck = Runnable { checkApps() }
+
+    /** Looked at once things settle (events come in bursts, scrolling in a
+     * stream: looked at when it stops). */
+    private fun checkAppsSoon() {
+        handler.removeCallbacks(appsCheck)
+        handler.postDelayed(appsCheck, APPS_SETTLE_MS)
+    }
+
+    /** For each display that is not the phone's own (scrcpy shows each app on
+     * one of its own): its focused window, or else its top app window;
+     * whether the focus in it is a text field, and whether a video view
+     * covers at least half of it. */
+    private fun checkApps() {
+        val all = try { windowsOnAllDisplays } catch (e: RuntimeException) { return }
+        val typing = mutableListOf<String>()
+        val videos = mutableListOf<String>()
+        for (i in 0 until all.size()) {
+            if (all.keyAt(i) == android.view.Display.DEFAULT_DISPLAY) continue
+            val windows = all.valueAt(i)
+            val window = windows.firstOrNull { it.isFocused && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?: windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?: continue
+            val root = try { window.root } catch (e: RuntimeException) { null } ?: continue
+            val pkg = root.packageName?.toString() ?: continue
+            val focus = try { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (e: RuntimeException) { null }
+            if (focus?.isEditable == true) typing.add(pkg)
+            val bounds = android.graphics.Rect()
+            window.getBoundsInScreen(bounds)
+            if (hasVideo(root, bounds.width().toLong() * bounds.height())) videos.add(pkg)
+        }
+        ShownApps.windows(typing, videos)
+    }
+
+    /** A video view (SurfaceView, TextureView, VideoView) covering at least
+     * half of a window of AREA, looked for breadth first among at most
+     * VIDEO_NODES views. */
+    private fun hasVideo(root: AccessibilityNodeInfo, area: Long): Boolean {
+        if (area <= 0) return false
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var seen = 0
+        val r = android.graphics.Rect()
+        while (queue.isNotEmpty() && seen < VIDEO_NODES) {
+            val node = queue.removeFirst()
+            seen++
+            if (node.className?.toString() in VIDEO_CLASSES) {
+                node.getBoundsInScreen(r)
+                if (r.width().toLong() * r.height() * 2 >= area) return true
+            }
+            for (c in 0 until node.childCount) {
+                try { node.getChild(c) } catch (e: RuntimeException) { null }?.let { queue.add(it) }
+            }
+        }
+        return false
     }
 
     override fun onInterrupt() {}
@@ -250,6 +309,7 @@ class KiteService : AccessibilityService() {
 
     override fun onDestroy() {
         running = false
+        Players.stop()
         if (instance === this) instance = null
         try { unregisterReceiver(power) } catch (e: IllegalArgumentException) {}
         streaming(false)
@@ -329,6 +389,17 @@ class KiteService : AccessibilityService() {
     private var isStreaming = false
 
     private fun streaming(on: Boolean) {
+        if (on != isStreaming) {
+            // video views are usually "not important for accessibility":
+            // included only while the computer shows apps (ShownApps)
+            val all = android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            serviceInfo?.let { info ->
+                info.flags = if (on) info.flags or all else info.flags and all.inv()
+                serviceInfo = info
+            }
+            // looked at only while apps are shown there; none shown: nothing to say
+            if (on) checkAppsSoon() else ShownApps.windows(emptyList(), emptyList())
+        }
         isStreaming = on
         if (on && wifiLocks.isEmpty()) {
             val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
@@ -460,11 +531,24 @@ class KiteService : AccessibilityService() {
         const val TAG = "KiteService"
         const val SWIPE_MS = 180L
         const val SWIPE_EVERY_MS = 300L
+        /** Focus moving, a window opening or closing, scrolling (the next
+         * video): ShownApps is looked at again. */
+        const val APPS_EVENTS = AccessibilityEvent.TYPE_VIEW_FOCUSED or
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+            AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_SCROLLED
+        const val APPS_SETTLE_MS = 150L
+        const val VIDEO_NODES = 600
+        val VIDEO_CLASSES = setOf("android.view.SurfaceView", "android.view.TextureView", "android.widget.VideoView")
         const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
 
         @Volatile var running = false
         @Volatile var mirroring = false
         @Volatile private var instance: KiteService? = null
+
+        /** The events stream opened (Events.open): ShownApps is looked at. */
+        fun appsAsked() {
+            instance?.let { s -> s.handler.post { s.checkAppsSoon() } }
+        }
 
         /** Debugging was opened: closed again if no computer comes. */
         fun opened() {

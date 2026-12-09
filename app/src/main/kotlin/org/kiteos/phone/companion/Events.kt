@@ -12,7 +12,8 @@ import java.io.OutputStream
 
 /**
  * What happens on the phone, for the KiteOS computer while it is connected:
- * one line of JSON per event (a notification posted or gone), written into
+ * one line of JSON per event (a notification posted or gone, the ringer,
+ * what the apps shown on the computer are doing: ShownApps), written into
  * every stream the computer holds open with
  * `adb shell content read --uri content://org.kiteos.phone.companion/events`.
  *
@@ -30,8 +31,10 @@ object Events {
         synchronized(streams) { streams.add(out) }
         watchRinger(context.applicationContext)
         // a first line, so the computer knows the stream is live, with the
-        // ringer as it is now
-        send("{\"type\":\"hello\",\"ringer\":\"${Ringer.current(context)}\"}")
+        // ringer and the computer's app windows (ShownApps) as they are now
+        send("{\"type\":\"hello\",\"ringer\":\"${Ringer.current(context)}\",\"apps\":${ShownApps.json()}}")
+        Players.start(context.applicationContext)
+        KiteService.appsAsked()
         return reader
     }
 
