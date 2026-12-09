@@ -183,6 +183,19 @@ class KiteService : AccessibilityService() {
     // ----------------------------- the computer's app windows (ShownApps)
     private val appsChecks = APPS_LOOKS_MS.map { Runnable { checkApps() } }
 
+    /** While the computer shows apps: looked at every APPS_TICK_MS as well. A
+     * video can start with no event at all (X's videos, 2026-12-10), and the
+     * computer has to know before the next key. The phone is encoding those
+     * windows' video meanwhile; one walk of at most VIDEO_NODES views every
+     * two seconds is small beside it, and none of it runs without windows. */
+    private val appsTick = object : Runnable {
+        override fun run() {
+            if (!isStreaming) return
+            if (Events.listening()) checkApps()
+            handler.postDelayed(this, APPS_TICK_MS)
+        }
+    }
+
     /** Looked at once things settle (events come in bursts, scrolling in a
      * stream: looked at when it stops), and again a little later: a video
      * starts after the tap that opened it, and a playing video sends no
@@ -314,6 +327,7 @@ class KiteService : AccessibilityService() {
     override fun onDestroy() {
         running = false
         Players.stop()
+        handler.removeCallbacks(appsTick)
         if (instance === this) instance = null
         try { unregisterReceiver(power) } catch (e: IllegalArgumentException) {}
         streaming(false)
@@ -402,7 +416,13 @@ class KiteService : AccessibilityService() {
                 serviceInfo = info
             }
             // looked at only while apps are shown there; none shown: nothing to say
-            if (on) checkAppsSoon() else ShownApps.windows(emptyList(), emptyList())
+            handler.removeCallbacks(appsTick)
+            if (on) {
+                checkAppsSoon()
+                handler.postDelayed(appsTick, APPS_TICK_MS)
+            } else {
+                ShownApps.windows(emptyList(), emptyList())
+            }
         }
         isStreaming = on
         if (on && wifiLocks.isEmpty()) {
@@ -542,6 +562,8 @@ class KiteService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_SCROLLED
         /** After a change: looked at once it settles, then twice more. */
         val APPS_LOOKS_MS = listOf(150L, 1000L, 3000L)
+        /** While apps are shown on the computer: looked at this often too. */
+        const val APPS_TICK_MS = 2000L
         const val VIDEO_NODES = 600
         val VIDEO_CLASSES = setOf("android.view.SurfaceView", "android.view.TextureView", "android.widget.VideoView")
         const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
