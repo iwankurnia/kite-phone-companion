@@ -1,15 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- KiteService: "something happened" from any app (to tell a quiet phone
-     from a used one), and, while the KiteOS computer shows the phone's apps,
-     what each app's window on the computer is doing (ShownApps: a text field
-     in focus, a video view). Events come at most every 200 ms per kind, so
-     both are known before the next key. -->
+<!-- KiteService: only "something happened" from any app, to tell a quiet
+     phone from a used one. It reads no window content. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeViewClicked|typeViewScrolled|typeViewTextChanged|typeWindowStateChanged|typeViewFocused|typeViewLongClicked|typeViewSelected|typeWindowsChanged"
+    android:accessibilityEventTypes="typeViewClicked|typeViewScrolled|typeViewTextChanged|typeWindowStateChanged|typeViewFocused|typeViewLongClicked|typeViewSelected"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagRequestFilterKeyEvents|flagRetrieveInteractiveWindows"
-    android:canRetrieveWindowContent="true"
-    android:canRequestFilterKeyEvents="true"
-    android:canPerformGestures="true"
-    android:notificationTimeout="200"
+    android:canRetrieveWindowContent="false"
+    android:notificationTimeout="1000"
     android:description="@string/service_description" />

@@ -17,12 +17,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
-import android.accessibilityservice.GestureDescription
 import android.util.Log
-import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 
 /**
  * KiteOS Phone's accessibility service: the one part of the companion that
@@ -177,208 +173,12 @@ class KiteService : AccessibilityService() {
         if (event?.packageName == packageName) return       // the lock itself is no activity
         lastActivity = SystemClock.elapsedRealtime()
         if (isConnected()) scheduleIdle()
-        if (event != null && event.eventType and APPS_EVENTS != 0 && isStreaming && Events.listening()) checkAppsSoon()
-    }
-
-    // ----------------------------- the computer's app windows (ShownApps)
-    private val appsChecks = APPS_LOOKS_MS.map { Runnable { checkApps() } }
-
-    /** While the computer shows apps: looked at every APPS_TICK_MS as well. A
-     * video can start with no event at all (X's videos, 2026-12-10), and the
-     * computer has to know before the next key. The phone is encoding those
-     * windows' video meanwhile; one walk of at most VIDEO_NODES views every
-     * two seconds is small beside it, and none of it runs without windows. */
-    private val appsTick = object : Runnable {
-        override fun run() {
-            if (!isStreaming) return
-            val f = focused
-            if (f == "") return            // no phone window in front: nothing to look at until FOCUS
-            if (Events.listening()) checkApps()
-            handler.postDelayed(this, if (f == null) APPS_TICK_MS else FOCUS_TICK_MS)
-        }
-    }
-
-    /** The app whose window is in front on the computer (FOCUS, the owner's design, 2026-12-10): null while
-     * the computer has not said (an older KiteOS: every window is looked at every APPS_TICK_MS), "" when no
-     * phone window is in front (nothing is looked at). With one named, only its window is looked at: at once,
-     * then every FOCUS_TICK_MS while it stays in front. */
-    @Volatile private var focused: String? = null
-
-    private fun focusOn(pkg: String) {
-        focused = pkg
-        handler.removeCallbacks(appsTick)
-        if (!isStreaming) return
-        if (Events.listening()) checkApps()
-        if (pkg.isNotEmpty()) handler.postDelayed(appsTick, FOCUS_TICK_MS)
-    }
-
-    /** Looked at once things settle (events come in bursts, scrolling in a
-     * stream: looked at when it stops), and again a little later: a video
-     * starts after the tap that opened it, and a playing video sends no
-     * event (YouTube Shorts were missed with one look, 2026-12-10). */
-    private fun checkAppsSoon() {
-        appsChecks.forEachIndexed { i, check ->
-            handler.removeCallbacks(check)
-            handler.postDelayed(check, APPS_LOOKS_MS[i])
-        }
-    }
-
-    /** For each display that is not the phone's own (scrcpy shows each app on
-     * one of its own): its focused window, or else its top app window;
-     * whether the focus in it is a text field, and whether a video view
-     * covers at least half of it. */
-    private fun checkApps() {
-        val only = focused
-        if (only == "") {
-            ShownApps.windows(emptyList(), emptyList())
-            return
-        }
-        val all = try { windowsOnAllDisplays } catch (e: RuntimeException) { return }
-        val typing = mutableListOf<String>()
-        val videos = mutableListOf<String>()
-        val pagers = mutableListOf<String>()
-        for (i in 0 until all.size()) {
-            if (all.keyAt(i) == android.view.Display.DEFAULT_DISPLAY) continue
-            val windows = all.valueAt(i)
-            val window = windows.firstOrNull { it.isFocused && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                ?: windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                ?: continue
-            val root = try { window.root } catch (e: RuntimeException) { null } ?: continue
-            val pkg = root.packageName?.toString() ?: continue
-            if (only != null && pkg != only) continue
-            val focus = try { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (e: RuntimeException) { null }
-            if (focus?.isEditable == true) typing.add(pkg)
-            val bounds = android.graphics.Rect()
-            window.getBoundsInScreen(bounds)
-            val (video, pager) = look(root, bounds)
-            if (video) videos.add(pkg)
-            if (pager) pagers.add(pkg)
-        }
-        ShownApps.windows(typing, videos, pagers)
-    }
-
-    /** A video element (SurfaceView, TextureView, VideoView) shown in WINDOW,
-     * whatever its shape (owner, 2026-12-10: a landscape video in a tall
-     * window covers only a quarter of it), leaving out ones under
-     * VIDEO_SHARE % of it (thumbnails, previews). Looked for breadth first
-     * among at most VIDEO_NODES views, with a snap pager (isPager) in the same
-     * walk. Returns (video, pager). */
-    private fun look(root: AccessibilityNodeInfo, window: android.graphics.Rect): Pair<Boolean, Boolean> {
-        val area = window.width().toLong() * window.height()
-        if (area <= 0) return false to false
-        var video = false
-        var pager = false
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        var seen = 0
-        val r = android.graphics.Rect()
-        while (queue.isNotEmpty() && seen < VIDEO_NODES) {
-            val node = queue.removeFirst()
-            seen++
-            if (!video && node.className?.toString() in VIDEO_CLASSES && node.isVisibleToUser) {
-                node.getBoundsInScreen(r)
-                if (r.width().toLong() * r.height() * 100 >= area * VIDEO_SHARE) video = true
-            }
-            if (!pager && isPager(node, area)) pager = true
-            if (video && pager) break
-            for (c in 0 until node.childCount) {
-                try { node.getChild(c) } catch (e: RuntimeException) { null }?.let { queue.add(it) }
-            }
-        }
-        return video to pager
-    }
-
-    /** A snap pager (YouTube's ReelRecyclerView, ViewPager2, Compose's pagers): a scrollable list (it has
-     * collection info, which a plain ScrollView has not) covering at least PAGER_SHARE of the window, whose
-     * visible page fills it (90 % of its width and height). A feed's items are much shorter than the feed. */
-    private fun isPager(node: AccessibilityNodeInfo, area: Long): Boolean {
-        if (!node.isScrollable || node.collectionInfo == null) return false
-        val r = android.graphics.Rect()
-        node.getBoundsInScreen(r)
-        if (r.width().toLong() * r.height() * 100 < area * PAGER_SHARE) return false
-        val c = android.graphics.Rect()
-        for (i in 0 until node.childCount) {
-            val child = try { node.getChild(i) } catch (e: RuntimeException) { null } ?: continue
-            if (!child.isVisibleToUser) continue
-            child.getBoundsInScreen(c)
-            if (c.width() * 10 >= r.width() * 9 && c.height() * 10 >= r.height() * 9) return true
-        }
-        return false
     }
 
     override fun onInterrupt() {}
 
-    // ------------------------------------------------- Up and Down as swipes
-    /** While the computer shows this phone's apps: Up and Down in an app's
-     * window there swipe it (Down = the next reel, or scrolls down; Up = the
-     * previous one, or scrolls up; owner, 2026-12-08). Not in a text field
-     * (the keys move the cursor there), not on the phone's own screen, not
-     * with Shift/Ctrl/Alt; at most one swipe per SWIPE_EVERY_MS while held. */
-    private var lastSwipe = 0L
-
-    override fun onKeyEvent(event: KeyEvent): Boolean {
-        val code = event.keyCode
-        if (code != KeyEvent.KEYCODE_DPAD_UP && code != KeyEvent.KEYCODE_DPAD_DOWN) return false
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            Log.i(TAG, "key $code streaming=$isStreaming connected=${isConnected()} meta=${event.metaState}")
-        }
-        if (!isStreaming || !isConnected() || event.metaState and KEY_META != 0) return false
-        val window = focusedComputerWindow()
-        if (window == null) {
-            if (event.action == KeyEvent.ACTION_DOWN) Log.i(TAG, "no focused window on a computer display")
-            return false
-        }
-        val focus = try {
-            window.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        } catch (e: RuntimeException) {
-            null
-        }
-        if (focus?.isEditable == true) {
-            if (event.action == KeyEvent.ACTION_DOWN) Log.i(TAG, "text field: key passed on")
-            return false                                          // typing: the keys move the cursor
-        }
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            val now = SystemClock.uptimeMillis()
-            if (now - lastSwipe >= SWIPE_EVERY_MS) {
-                lastSwipe = now
-                swipe(window, next = code == KeyEvent.KEYCODE_DPAD_DOWN)
-            }
-        }
-        return true                                               // both down and up: ours
-    }
-
-    /** The focused window on a display that is not the phone's own (scrcpy
-     * shows each app on its own virtual display). */
-    private fun focusedComputerWindow(): AccessibilityWindowInfo? {
-        val all = try { windowsOnAllDisplays } catch (e: RuntimeException) { return null }
-        for (i in 0 until all.size()) {
-            val display = all.keyAt(i)
-            if (display == android.view.Display.DEFAULT_DISPLAY) continue
-            all.valueAt(i).firstOrNull { it.isFocused }?.let { return it }
-        }
-        return null
-    }
-
-    private fun swipe(window: AccessibilityWindowInfo, next: Boolean) {
-        val r = android.graphics.Rect()
-        window.getBoundsInScreen(r)
-        if (r.height() <= 0) return
-        val x = r.exactCenterX()
-        val from = r.top + r.height() * if (next) 0.72f else 0.28f
-        val to = r.top + r.height() * if (next) 0.28f else 0.72f
-        val path = android.graphics.Path().apply { moveTo(x, from); lineTo(x, to) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, SWIPE_MS))
-            .setDisplayId(window.displayId)
-            .build()
-        val ok = dispatchGesture(gesture, null, null)
-        Log.i(TAG, "swipe ${if (next) "next" else "previous"} on display ${window.displayId}: $ok")
-    }
-
     override fun onDestroy() {
         running = false
-        Players.stop()
-        handler.removeCallbacks(appsTick)
         if (instance === this) instance = null
         try { unregisterReceiver(power) } catch (e: IllegalArgumentException) {}
         streaming(false)
@@ -458,24 +258,6 @@ class KiteService : AccessibilityService() {
     private var isStreaming = false
 
     private fun streaming(on: Boolean) {
-        if (on != isStreaming) {
-            // video views are usually "not important for accessibility":
-            // included only while the computer shows apps (ShownApps)
-            val all = android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-            serviceInfo?.let { info ->
-                info.flags = if (on) info.flags or all else info.flags and all.inv()
-                serviceInfo = info
-            }
-            // looked at only while apps are shown there; none shown: nothing to say
-            handler.removeCallbacks(appsTick)
-            if (on) {
-                checkAppsSoon()
-                handler.postDelayed(appsTick, APPS_TICK_MS)
-            } else {
-                focused = null
-                ShownApps.windows(emptyList(), emptyList())
-            }
-        }
         isStreaming = on
         if (on && wifiLocks.isEmpty()) {
             val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
@@ -605,106 +387,10 @@ class KiteService : AccessibilityService() {
         const val MIN_IDLE = 10_000L
         const val BEFORE_TIMEOUT = 5_000L
         const val TAG = "KiteService"
-        const val SWIPE_MS = 180L
-        const val SWIPE_EVERY_MS = 300L
-        /** Focus moving, a window opening or closing, scrolling (the next
-         * video): ShownApps is looked at again. */
-        const val APPS_EVENTS = AccessibilityEvent.TYPE_VIEW_FOCUSED or
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or
-            AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_SCROLLED
-        /** After a change: looked at once it settles, then twice more. */
-        val APPS_LOOKS_MS = listOf(150L, 1000L, 3000L)
-        /** While apps are shown on the computer: looked at this often too. */
-        const val APPS_TICK_MS = 2000L
-        /** The window in front (FOCUS): looked at this often while it stays there. */
-        const val FOCUS_TICK_MS = 1000L
-        const val VIDEO_NODES = 600
-        /** DUMP: at most this many nodes. */
-        const val DUMP_NODES = 1500
-        /** A snap pager covers at least this share (%) of the window. */
-        const val PAGER_SHARE = 60L
-        /** A video element counts from this share (%) of the window up (smaller: thumbnails). */
-        const val VIDEO_SHARE = 5L
-        val VIDEO_CLASSES = setOf("android.view.SurfaceView", "android.view.TextureView", "android.widget.VideoView")
-        const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
 
         @Volatile var running = false
         @Volatile var mirroring = false
         @Volatile private var instance: KiteService? = null
-
-        /** The events stream opened (Events.open): ShownApps is looked at. */
-        fun appsAsked() {
-            instance?.let { s -> s.handler.post { s.checkAppsSoon() } }
-        }
-
-        /** CommandReceiver DUMP: the accessibility tree of PKG's window on the computer (or of every window
-         * shown there), as the companion sees it: class, id, text, actions, ranges, bounds. For working out
-         * which play / pause and seek elements an app's player offers; read with adb only (DUMP permission). */
-        fun dump(pkg: String): String {
-            val s = instance ?: return "no accessibility service"
-            val all = try { s.windowsOnAllDisplays } catch (e: RuntimeException) { return "no windows: $e" }
-            val out = StringBuilder()
-            for (i in 0 until all.size()) {
-                if (all.keyAt(i) == android.view.Display.DEFAULT_DISPLAY) continue
-                for (w in all.valueAt(i)) {
-                    val root = try { w.root } catch (e: RuntimeException) { null } ?: continue
-                    if (pkg.isNotEmpty() && root.packageName?.toString() != pkg) continue
-                    out.append("== display ${all.keyAt(i)} ${root.packageName} type ${w.type} focused ${w.isFocused}\n")
-                    dumpNode(root, 0, out, intArrayOf(0))
-                }
-            }
-            return if (out.isEmpty()) "nothing shown for '$pkg'" else out.toString()
-        }
-
-        private fun dumpNode(n: AccessibilityNodeInfo, depth: Int, out: StringBuilder, count: IntArray) {
-            if (count[0]++ >= DUMP_NODES) return
-            val b = android.graphics.Rect()
-            n.getBoundsInScreen(b)
-            fun short(c: CharSequence?) = c?.toString()?.replace('\n', ' ')?.take(50)
-            out.append("  ".repeat(depth)).append(n.className?.toString()?.substringAfterLast('.') ?: "?")
-            n.viewIdResourceName?.let { out.append(" #").append(it.substringAfter(":id/")) }
-            short(n.text)?.let { out.append(" text='").append(it).append('\'') }
-            short(n.contentDescription)?.let { out.append(" desc='").append(it).append('\'') }
-            short(n.stateDescription)?.let { out.append(" state='").append(it).append('\'') }
-            n.rangeInfo?.let { out.append(" range=${it.type}:${it.min}..${it.max}@${it.current}") }
-            n.collectionInfo?.let { out.append(" coll=${it.rowCount}x${it.columnCount}") }
-            if (n.isClickable) out.append(" click")
-            if (n.isScrollable) out.append(" scroll")
-            if (!n.isVisibleToUser) out.append(" hidden")
-            val acts = n.actionList.map { it.label?.toString() ?: actionName(it.id) }
-                .filter { it !in setOf("focus", "clearFocus", "select", "clearSelection", "a11yFocus", "clearA11yFocus") }
-            if (acts.isNotEmpty()) out.append(" [").append(acts.joinToString(",")).append(']')
-            out.append(" ").append(b.toShortString()).append('\n')
-            for (c in 0 until n.childCount) {
-                val child = try { n.getChild(c) } catch (e: RuntimeException) { null } ?: continue
-                dumpNode(child, depth + 1, out, count)
-            }
-        }
-
-        private fun actionName(id: Int): String = when (id) {
-            AccessibilityNodeInfo.ACTION_FOCUS -> "focus"
-            AccessibilityNodeInfo.ACTION_CLEAR_FOCUS -> "clearFocus"
-            AccessibilityNodeInfo.ACTION_SELECT -> "select"
-            AccessibilityNodeInfo.ACTION_CLEAR_SELECTION -> "clearSelection"
-            AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> "a11yFocus"
-            AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> "clearA11yFocus"
-            AccessibilityNodeInfo.ACTION_CLICK -> "click"
-            AccessibilityNodeInfo.ACTION_LONG_CLICK -> "longClick"
-            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> "scrollFwd"
-            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> "scrollBack"
-            android.R.id.accessibilityActionSetProgress -> "setProgress"
-            android.R.id.accessibilityActionScrollDown -> "scrollDown"
-            android.R.id.accessibilityActionScrollUp -> "scrollUp"
-            android.R.id.accessibilityActionPageDown -> "pageDown"
-            android.R.id.accessibilityActionPageUp -> "pageUp"
-            android.R.id.accessibilityActionShowOnScreen -> "showOnScreen"
-            else -> "0x" + Integer.toHexString(id)
-        }
-
-        /** CommandReceiver FOCUS: the app whose window is in front on the computer ("" none). */
-        fun focus(pkg: String) {
-            instance?.let { s -> s.handler.post { s.focusOn(pkg) } }
-        }
 
         /** Debugging was opened: closed again if no computer comes. */
         fun opened() {
