@@ -619,6 +619,8 @@ class KiteService : AccessibilityService() {
         /** The window in front (FOCUS): looked at this often while it stays there. */
         const val FOCUS_TICK_MS = 1000L
         const val VIDEO_NODES = 600
+        /** DUMP: at most this many nodes. */
+        const val DUMP_NODES = 1500
         /** A snap pager covers at least this share (%) of the window. */
         const val PAGER_SHARE = 60L
         /** A video element counts from this share (%) of the window up (smaller: thumbnails). */
@@ -633,6 +635,70 @@ class KiteService : AccessibilityService() {
         /** The events stream opened (Events.open): ShownApps is looked at. */
         fun appsAsked() {
             instance?.let { s -> s.handler.post { s.checkAppsSoon() } }
+        }
+
+        /** CommandReceiver DUMP: the accessibility tree of PKG's window on the computer (or of every window
+         * shown there), as the companion sees it: class, id, text, actions, ranges, bounds. For working out
+         * which play / pause and seek elements an app's player offers; read with adb only (DUMP permission). */
+        fun dump(pkg: String): String {
+            val s = instance ?: return "no accessibility service"
+            val all = try { s.windowsOnAllDisplays } catch (e: RuntimeException) { return "no windows: $e" }
+            val out = StringBuilder()
+            for (i in 0 until all.size()) {
+                if (all.keyAt(i) == android.view.Display.DEFAULT_DISPLAY) continue
+                for (w in all.valueAt(i)) {
+                    val root = try { w.root } catch (e: RuntimeException) { null } ?: continue
+                    if (pkg.isNotEmpty() && root.packageName?.toString() != pkg) continue
+                    out.append("== display ${all.keyAt(i)} ${root.packageName} type ${w.type} focused ${w.isFocused}\n")
+                    dumpNode(root, 0, out, intArrayOf(0))
+                }
+            }
+            return if (out.isEmpty()) "nothing shown for '$pkg'" else out.toString()
+        }
+
+        private fun dumpNode(n: AccessibilityNodeInfo, depth: Int, out: StringBuilder, count: IntArray) {
+            if (count[0]++ >= DUMP_NODES) return
+            val b = android.graphics.Rect()
+            n.getBoundsInScreen(b)
+            fun short(c: CharSequence?) = c?.toString()?.replace('\n', ' ')?.take(50)
+            out.append("  ".repeat(depth)).append(n.className?.toString()?.substringAfterLast('.') ?: "?")
+            n.viewIdResourceName?.let { out.append(" #").append(it.substringAfter(":id/")) }
+            short(n.text)?.let { out.append(" text='").append(it).append('\'') }
+            short(n.contentDescription)?.let { out.append(" desc='").append(it).append('\'') }
+            short(n.stateDescription)?.let { out.append(" state='").append(it).append('\'') }
+            n.rangeInfo?.let { out.append(" range=${it.type}:${it.min}..${it.max}@${it.current}") }
+            n.collectionInfo?.let { out.append(" coll=${it.rowCount}x${it.columnCount}") }
+            if (n.isClickable) out.append(" click")
+            if (n.isScrollable) out.append(" scroll")
+            if (!n.isVisibleToUser) out.append(" hidden")
+            val acts = n.actionList.map { it.label?.toString() ?: actionName(it.id) }
+                .filter { it !in setOf("focus", "clearFocus", "select", "clearSelection", "a11yFocus", "clearA11yFocus") }
+            if (acts.isNotEmpty()) out.append(" [").append(acts.joinToString(",")).append(']')
+            out.append(" ").append(b.toShortString()).append('\n')
+            for (c in 0 until n.childCount) {
+                val child = try { n.getChild(c) } catch (e: RuntimeException) { null } ?: continue
+                dumpNode(child, depth + 1, out, count)
+            }
+        }
+
+        private fun actionName(id: Int): String = when (id) {
+            AccessibilityNodeInfo.ACTION_FOCUS -> "focus"
+            AccessibilityNodeInfo.ACTION_CLEAR_FOCUS -> "clearFocus"
+            AccessibilityNodeInfo.ACTION_SELECT -> "select"
+            AccessibilityNodeInfo.ACTION_CLEAR_SELECTION -> "clearSelection"
+            AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> "a11yFocus"
+            AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> "clearA11yFocus"
+            AccessibilityNodeInfo.ACTION_CLICK -> "click"
+            AccessibilityNodeInfo.ACTION_LONG_CLICK -> "longClick"
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> "scrollFwd"
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> "scrollBack"
+            android.R.id.accessibilityActionSetProgress -> "setProgress"
+            android.R.id.accessibilityActionScrollDown -> "scrollDown"
+            android.R.id.accessibilityActionScrollUp -> "scrollUp"
+            android.R.id.accessibilityActionPageDown -> "pageDown"
+            android.R.id.accessibilityActionPageUp -> "pageUp"
+            android.R.id.accessibilityActionShowOnScreen -> "showOnScreen"
+            else -> "0x" + Integer.toHexString(id)
         }
 
         /** CommandReceiver FOCUS: the app whose window is in front on the computer ("" none). */
