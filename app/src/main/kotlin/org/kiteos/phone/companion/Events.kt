@@ -12,7 +12,8 @@ import java.io.OutputStream
 
 /**
  * What happens on the phone, for the KiteOS computer while it is connected:
- * one line of JSON per event (a notification posted or gone, the ringer),
+ * one line of JSON per event (a notification posted or gone, the ringer, the
+ * media volume),
  * written into
  * every stream the computer holds open with
  * `adb shell content read --uri content://org.kiteos.phone.companion/events`.
@@ -31,24 +32,34 @@ object Events {
         synchronized(streams) { streams.add(out) }
         watchRinger(context.applicationContext)
         // a first line, so the computer knows the stream is live, with the
-        // ringer as it is now
-        send("{\"type\":\"hello\",\"ringer\":\"${Ringer.current(context)}\"}")
+        // ringer and the media volume as they are now
+        val (level, max) = Ringer.media(context)
+        lastMedia = level to max
+        send("{\"type\":\"hello\",\"ringer\":\"${Ringer.current(context)}\",\"media\":$level,\"mediaMax\":$max}")
         return reader
     }
 
     /** Ring, vibrate or silent changed (on the phone or from the computer):
-     * said at once, so the computer's Phone app shows what the phone has. */
+     * said at once, so the computer's Phone app shows what the phone has.
+     * The same for the media volume (its buttons on the phone, or the
+     * computer's slider), said only when the level shown would change. */
     private var ringerWatch: BroadcastReceiver? = null
+    @Volatile private var lastMedia: Pair<Int, Int>? = null
 
     private fun watchRinger(context: Context) {
         synchronized(this) {
             if (ringerWatch != null) return
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, intent: Intent) {
-                    if (listening()) send("{\"type\":\"ringer\",\"mode\":\"${Ringer.current(c)}\"}")
+                    if (!listening()) return
+                    if (intent.action == VOLUME_CHANGED) {
+                        if (intent.getIntExtra(VOLUME_STREAM, -1) == AudioManager.STREAM_MUSIC) media(c)
+                    } else {
+                        send("{\"type\":\"ringer\",\"mode\":\"${Ringer.current(c)}\"}")
+                    }
                 }
             }
-            val filter = IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            val filter = IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION).apply { addAction(VOLUME_CHANGED) }
             if (Build.VERSION.SDK_INT >= 33) {
                 context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
@@ -56,6 +67,19 @@ object Events {
             }
             ringerWatch = receiver
         }
+    }
+
+    // Android's own (hidden) volume broadcast and its stream extra
+    private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+    private const val VOLUME_STREAM = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+
+    /** The media volume as shown, when it differs from what was said last. */
+    fun media(context: Context) {
+        if (!listening()) return
+        val now = Ringer.media(context)
+        if (now == lastMedia) return
+        lastMedia = now
+        send(Ringer.mediaEvent(context))
     }
 
     fun listening(): Boolean = synchronized(streams) { streams.isNotEmpty() }
