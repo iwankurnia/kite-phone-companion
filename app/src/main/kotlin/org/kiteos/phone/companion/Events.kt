@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import java.io.IOException
 import java.io.OutputStream
 
@@ -51,6 +52,7 @@ object Events {
             if (ringerWatch != null) return
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, intent: Intent) {
+                    Log.i(TAG, "${intent.action} stream ${intent.getIntExtra(VOLUME_STREAM, -1)} listening ${listening()}")
                     if (!listening()) return
                     if (intent.action == VOLUME_CHANGED) {
                         if (intent.getIntExtra(VOLUME_STREAM, -1) == AudioManager.STREAM_MUSIC) media(c)
@@ -69,6 +71,8 @@ object Events {
         }
     }
 
+    private const val TAG = "KiteEvents"
+
     // Android's own (hidden) volume broadcast and its stream extra
     private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
     private const val VOLUME_STREAM = "android.media.EXTRA_VOLUME_STREAM_TYPE"
@@ -77,6 +81,7 @@ object Events {
     fun media(context: Context) {
         if (!listening()) return
         val now = Ringer.media(context)
+        Log.i(TAG, "media $now, said $lastMedia")
         if (now == lastMedia) return
         lastMedia = now
         send(Ringer.mediaEvent(context))

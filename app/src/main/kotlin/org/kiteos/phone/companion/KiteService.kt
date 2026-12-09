@@ -262,7 +262,7 @@ class KiteService : AccessibilityService() {
 
     private fun streaming(on: Boolean) {
         if (on && !isStreaming) Ringer.mediaFullWhileStreaming(this)
-        else if (!on && isStreaming) Ringer.mediaBackAfterStreaming(this)
+        else if (!on) Ringer.mediaBackAfterStreaming(this)   // also a hold left by an earlier run (a restart mid-stream)
         isStreaming = on
         if (on && wifiLocks.isEmpty()) {
             val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
