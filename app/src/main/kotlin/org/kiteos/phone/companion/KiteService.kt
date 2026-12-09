@@ -145,7 +145,10 @@ class KiteService : AccessibilityService() {
         AutoConnect.restore(this)
         if (AutoConnect.wanted(this) && !isConnected()) closeLater(AutoConnect.OPEN_FOR_MS)
         // stopped or restarted while a computer was connected: ring again
-        if (!isConnected()) Ringer.restoreAfterConnection(this)
+        if (!isConnected()) {
+            Ringer.restoreAfterConnection(this)
+            Ringer.mediaBackAfterStreaming(this)
+        }
     }
 
     /** Wireless debugging switched off (by hand, or Android on a Wi-Fi
@@ -258,6 +261,8 @@ class KiteService : AccessibilityService() {
     private var isStreaming = false
 
     private fun streaming(on: Boolean) {
+        if (on && !isStreaming) Ringer.mediaFullWhileStreaming(this)
+        else if (!on && isStreaming) Ringer.mediaBackAfterStreaming(this)
         isStreaming = on
         if (on && wifiLocks.isEmpty()) {
             val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return

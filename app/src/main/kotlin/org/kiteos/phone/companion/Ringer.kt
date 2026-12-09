@@ -66,6 +66,40 @@ object Ringer {
         }
     }
 
+    /** The computer opened a window of the phone (an app or the phone's own screen): its sound
+     * plays on the computer, and Android turns it down by the phone's media volume before the
+     * computer hears it, so the media volume goes to full and the computer's own volume decides
+     * (owner, 2026-12-10). The level before is kept until the last window closes. */
+    fun mediaFullWhileStreaming(context: Context) {
+        val a = audio(context) ?: return
+        val p = prefs(context)
+        try {
+            if (!p.contains(MEDIA_RESTORE)) {           // a restart mid-stream keeps the first level
+                p.edit().putInt(MEDIA_RESTORE, a.getStreamVolume(AudioManager.STREAM_MUSIC)).apply()
+            }
+            a.setStreamVolume(AudioManager.STREAM_MUSIC, a.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+            Log.i(TAG, "media volume full while windows are open")
+        } catch (e: SecurityException) {
+            Log.i(TAG, "media volume not set: ${e.message}")
+        }
+    }
+
+    /** The last window closed (or the computer went): the media volume as it was before. */
+    fun mediaBackAfterStreaming(context: Context) {
+        val p = prefs(context)
+        if (!p.contains(MEDIA_RESTORE)) return
+        val back = p.getInt(MEDIA_RESTORE, 0)
+        p.edit().remove(MEDIA_RESTORE).apply()
+        try {
+            audio(context)?.setStreamVolume(AudioManager.STREAM_MUSIC, back, 0)
+            Log.i(TAG, "media volume back to $back")
+        } catch (e: SecurityException) {
+            Log.i(TAG, "media volume not put back: ${e.message}")
+        }
+    }
+
+    private const val MEDIA_RESTORE = "media_restore"
+
     private fun audio(context: Context): AudioManager? = context.getSystemService(AudioManager::class.java)
 
     private fun prefs(context: Context) =
