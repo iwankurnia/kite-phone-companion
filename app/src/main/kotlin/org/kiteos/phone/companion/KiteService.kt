@@ -181,13 +181,17 @@ class KiteService : AccessibilityService() {
     }
 
     // ----------------------------- the computer's app windows (ShownApps)
-    private val appsCheck = Runnable { checkApps() }
+    private val appsChecks = APPS_LOOKS_MS.map { Runnable { checkApps() } }
 
     /** Looked at once things settle (events come in bursts, scrolling in a
-     * stream: looked at when it stops). */
+     * stream: looked at when it stops), and again a little later: a video
+     * starts after the tap that opened it, and a playing video sends no
+     * event (YouTube Shorts were missed with one look, 2026-12-10). */
     private fun checkAppsSoon() {
-        handler.removeCallbacks(appsCheck)
-        handler.postDelayed(appsCheck, APPS_SETTLE_MS)
+        appsChecks.forEachIndexed { i, check ->
+            handler.removeCallbacks(check)
+            handler.postDelayed(check, APPS_LOOKS_MS[i])
+        }
     }
 
     /** For each display that is not the phone's own (scrcpy shows each app on
@@ -536,7 +540,8 @@ class KiteService : AccessibilityService() {
         const val APPS_EVENTS = AccessibilityEvent.TYPE_VIEW_FOCUSED or
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED or
             AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_SCROLLED
-        const val APPS_SETTLE_MS = 150L
+        /** After a change: looked at once it settles, then twice more. */
+        val APPS_LOOKS_MS = listOf(150L, 1000L, 3000L)
         const val VIDEO_NODES = 600
         val VIDEO_CLASSES = setOf("android.view.SurfaceView", "android.view.TextureView", "android.widget.VideoView")
         const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
