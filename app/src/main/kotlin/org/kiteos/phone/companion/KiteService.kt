@@ -191,9 +191,25 @@ class KiteService : AccessibilityService() {
     private val appsTick = object : Runnable {
         override fun run() {
             if (!isStreaming) return
+            val f = focused
+            if (f == "") return            // no phone window in front: nothing to look at until FOCUS
             if (Events.listening()) checkApps()
-            handler.postDelayed(this, APPS_TICK_MS)
+            handler.postDelayed(this, if (f == null) APPS_TICK_MS else FOCUS_TICK_MS)
         }
+    }
+
+    /** The app whose window is in front on the computer (FOCUS, the owner's design, 2026-12-10): null while
+     * the computer has not said (an older KiteOS: every window is looked at every APPS_TICK_MS), "" when no
+     * phone window is in front (nothing is looked at). With one named, only its window is looked at: at once,
+     * then every FOCUS_TICK_MS while it stays in front. */
+    @Volatile private var focused: String? = null
+
+    private fun focusOn(pkg: String) {
+        focused = pkg
+        handler.removeCallbacks(appsTick)
+        if (!isStreaming) return
+        if (Events.listening()) checkApps()
+        if (pkg.isNotEmpty()) handler.postDelayed(appsTick, FOCUS_TICK_MS)
     }
 
     /** Looked at once things settle (events come in bursts, scrolling in a
@@ -212,6 +228,11 @@ class KiteService : AccessibilityService() {
      * whether the focus in it is a text field, and whether a video view
      * covers at least half of it. */
     private fun checkApps() {
+        val only = focused
+        if (only == "") {
+            ShownApps.windows(emptyList(), emptyList())
+            return
+        }
         val all = try { windowsOnAllDisplays } catch (e: RuntimeException) { return }
         val typing = mutableListOf<String>()
         val videos = mutableListOf<String>()
@@ -223,19 +244,23 @@ class KiteService : AccessibilityService() {
                 ?: continue
             val root = try { window.root } catch (e: RuntimeException) { null } ?: continue
             val pkg = root.packageName?.toString() ?: continue
+            if (only != null && pkg != only) continue
             val focus = try { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } catch (e: RuntimeException) { null }
             if (focus?.isEditable == true) typing.add(pkg)
             val bounds = android.graphics.Rect()
             window.getBoundsInScreen(bounds)
-            if (hasVideo(root, bounds.width().toLong() * bounds.height())) videos.add(pkg)
+            if (hasVideo(root, bounds)) videos.add(pkg)
         }
         ShownApps.windows(typing, videos)
     }
 
     /** A video view (SurfaceView, TextureView, VideoView) covering at least
-     * half of a window of AREA, looked for breadth first among at most
-     * VIDEO_NODES views. */
-    private fun hasVideo(root: AccessibilityNodeInfo, area: Long): Boolean {
+     * half of WINDOW, or a wide one: across (nearly) its whole width, centred
+     * in its middle third and at least a sixth of it (a landscape video shown
+     * full-screen in a tall window: X's player, 488x266 in 488x994, 2026-12-10).
+     * Looked for breadth first among at most VIDEO_NODES views. */
+    private fun hasVideo(root: AccessibilityNodeInfo, window: android.graphics.Rect): Boolean {
+        val area = window.width().toLong() * window.height()
         if (area <= 0) return false
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
@@ -246,7 +271,10 @@ class KiteService : AccessibilityService() {
             seen++
             if (node.className?.toString() in VIDEO_CLASSES) {
                 node.getBoundsInScreen(r)
-                if (r.width().toLong() * r.height() * 2 >= area) return true
+                val size = r.width().toLong() * r.height()
+                if (size * 2 >= area) return true
+                if (r.width() * 10 >= window.width() * 9 && size * 6 >= area &&
+                    Math.abs(r.centerY() - window.centerY()) * 6 <= window.height()) return true
             }
             for (c in 0 until node.childCount) {
                 try { node.getChild(c) } catch (e: RuntimeException) { null }?.let { queue.add(it) }
@@ -421,6 +449,7 @@ class KiteService : AccessibilityService() {
                 checkAppsSoon()
                 handler.postDelayed(appsTick, APPS_TICK_MS)
             } else {
+                focused = null
                 ShownApps.windows(emptyList(), emptyList())
             }
         }
@@ -564,6 +593,8 @@ class KiteService : AccessibilityService() {
         val APPS_LOOKS_MS = listOf(150L, 1000L, 3000L)
         /** While apps are shown on the computer: looked at this often too. */
         const val APPS_TICK_MS = 2000L
+        /** The window in front (FOCUS): looked at this often while it stays there. */
+        const val FOCUS_TICK_MS = 1000L
         const val VIDEO_NODES = 600
         val VIDEO_CLASSES = setOf("android.view.SurfaceView", "android.view.TextureView", "android.widget.VideoView")
         const val KEY_META = KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON
@@ -575,6 +606,11 @@ class KiteService : AccessibilityService() {
         /** The events stream opened (Events.open): ShownApps is looked at. */
         fun appsAsked() {
             instance?.let { s -> s.handler.post { s.checkAppsSoon() } }
+        }
+
+        /** CommandReceiver FOCUS: the app whose window is in front on the computer ("" none). */
+        fun focus(pkg: String) {
+            instance?.let { s -> s.handler.post { s.focusOn(pkg) } }
         }
 
         /** Debugging was opened: closed again if no computer comes. */

@@ -7,8 +7,9 @@ package org.kiteos.phone.companion
  * - typing: the app's focus is a text field (every key is the app's there);
  * - players: the app has a media player, playing or paused (Players: what
  *   the phone's own Now Playing sees);
- * - videos: a video view covers at least half of the app's window (TikTok,
- *   Reels, Shorts: KiteService looks).
+ * - videos: a video view covers at least half of the app's window, or
+ *   spans its width across the middle (TikTok, Reels, Shorts, X's player:
+ *   KiteService looks; with FOCUS only at the window in front).
  *
  * With a video, Up and Down swipe, Space plays and pauses (the media key, or
  * a tap in the middle where there is no player), Left and Right seek; with
