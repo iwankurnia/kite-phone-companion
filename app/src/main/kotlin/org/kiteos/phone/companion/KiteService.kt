@@ -111,7 +111,15 @@ class KiteService : AccessibilityService() {
                     } else {
                         Ringer.restoreAfterConnection(this@KiteService)
                     }
-                    streaming(intent.getBooleanExtra("streaming", false))
+                    // wifi_link (KiteOS Phone 1.2.11+): whether the computer
+                    // reaches the phone over Wi-Fi; an older computer does not
+                    // say, so the phone's own USB state decides
+                    val overWifi = if (intent.hasExtra("wifi_link")) {
+                        intent.getBooleanExtra("wifi_link", false)
+                    } else {
+                        !AutoConnect.onUsb(this@KiteService)
+                    }
+                    streaming(intent.getBooleanExtra("streaming", false), overWifi)
                 }
                 ACTION_DISCONNECTED -> disconnected()
                 ACTION_MIRROR -> mirror(intent.getBooleanExtra("on", false))
@@ -251,37 +259,39 @@ class KiteService : AccessibilityService() {
     }
 
     // ------------------------------------------------------------ streaming
-    /** While the computer shows this phone's apps: Wi-Fi power saving off
-     * (a low-latency lock, as games and video calls use). With it on, the
-     * phone answered anywhere from 8 to 420 ms on a 2.4 GHz network and the
-     * windows stuttered (2026-12-08). Only while windows are open: it costs
-     * the phone's battery. */
-    private var wifiLocks: List<WifiManager.WifiLock> = emptyList()
+    /** While the computer shows this phone's apps over Wi-Fi: Wi-Fi power
+     * saving off (one low-latency lock, as games and video calls use). With
+     * it on, the phone answered anywhere from 8 to 420 ms on a 2.4 GHz
+     * network and the windows stuttered (2026-12-08). Only while windows are
+     * open, and never over a cable: there it does no good, and on the Sharp
+     * SH-M33 (Android 17) it broke the phone's own Wi-Fi: sending fell from
+     * about 300 to 1-6 Mbit/s and Android dropped and blocked the network,
+     * one network after another (2026-12-10). Only one lock: the deprecated
+     * high-performance one was held as a second low-latency lock there. */
+    private var wifiLock: WifiManager.WifiLock? = null
 
     private var isStreaming = false
 
-    private fun streaming(on: Boolean) {
+    private fun streaming(on: Boolean, overWifi: Boolean = false) {
         if (on && !isStreaming) Ringer.mediaFullWhileStreaming(this)
         else if (!on) Ringer.mediaBackAfterStreaming(this)   // also a hold left by an earlier run (a restart mid-stream)
         isStreaming = on
-        if (on && wifiLocks.isEmpty()) {
+        lowLatencyWifi(on && overWifi)
+    }
+
+    private fun lowLatencyWifi(on: Boolean) {
+        val held = wifiLock
+        if (on && held == null) {
             val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
-            val locks = mutableListOf<WifiManager.WifiLock>()
-            @Suppress("DEPRECATION")
-            for (mode in listOf(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, WifiManager.WIFI_MODE_FULL_HIGH_PERF)) {
-                try {
-                    val lock = wifi.createWifiLock(mode, "KiteOS:streaming")
-                    lock.setReferenceCounted(false)
-                    lock.acquire()
-                    locks.add(lock)
-                } catch (e: RuntimeException) {}
-            }
-            wifiLocks = locks
-        } else if (!on && wifiLocks.isNotEmpty()) {
-            for (lock in wifiLocks) {
-                try { if (lock.isHeld) lock.release() } catch (e: RuntimeException) {}
-            }
-            wifiLocks = emptyList()
+            try {
+                val lock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "KiteOS:streaming")
+                lock.setReferenceCounted(false)
+                lock.acquire()
+                wifiLock = lock
+            } catch (e: RuntimeException) {}
+        } else if (!on && held != null) {
+            try { if (held.isHeld) held.release() } catch (e: RuntimeException) {}
+            wifiLock = null
         }
     }
 
