@@ -10,6 +10,7 @@ import android.view.Display;
 
 import java.io.BufferedReader;
 import java.io.FileDescriptor;
+import java.io.InputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
@@ -19,6 +20,8 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Managed sleep (owner, 2026-12-14: "prevent the phone to sleep, but turn off
@@ -53,6 +56,10 @@ import java.util.concurrent.Executor;
  *                                 (the computer tells it, with CONNECTED dark)
  *   phone -> computer   "LIGHT"   the panel is Android's again
  *   phone -> computer   "ERROR <what>"
+ *
+ * While dark, two quick taps on the screen light it as the power button does
+ * (see Taps: Android's own double tap to wake never fires, as it thinks the
+ * screen is on).
  *
  * When the computer goes (its shell ends), a dark phone is put to sleep for
  * real. Android says when the display changes (no polling, unless that
@@ -160,6 +167,7 @@ public final class ScreenBridge {
 
     private static void light() {
         goingDark = false;
+        Taps.stop();
         if (dark) {
             dark = false;
             Panel.set(true);
@@ -172,6 +180,7 @@ public final class ScreenBridge {
     private static void end() {
         if (ending) return;
         ending = true;
+        Taps.stop();
         if (dark || goingDark) {
             dark = false;
             goingDark = false;
@@ -271,6 +280,7 @@ public final class ScreenBridge {
                 // sleeping phone shows it (Android turns the panel on as it wakes)
                 dark = false;
                 goingDark = false;
+                Taps.stop();
                 say("LIGHT");
                 wake();
             } else {
@@ -293,6 +303,7 @@ public final class ScreenBridge {
                 if (Panel.set(false) && !dark) {
                     dark = true;
                     say("DARK");
+                    Taps.start();
                 }
             }
         }, SETTLE_MS);
@@ -426,11 +437,241 @@ public final class ScreenBridge {
         }
     }
 
+    /** Two quick taps on the dark phone: the lock screen, as the power button
+     * shows it (light(), then Android's own timeout puts it back to sleep). */
+    private static void doubleTapped() {
+        if (ending || !dark) return;
+        if (debug) say("DEBUG double tap");
+        light();
+    }
+
     private static void say(String line) {
         synchronized (OUT) {
             OUT.print(line);
             OUT.print("\n");
             OUT.flush();
+        }
+    }
+
+    /**
+     * Double tap to wake (owner, 2026-12-14: "when the screen is off managed
+     * by companion app, I want double tap to wake"). Android thinks the screen
+     * is on while the panel is held off, so its own double tap to wake never
+     * fires. While dark, the touchscreen's own events are read with getevent
+     * (adb's shell may read the input devices; a blocked read costs nothing),
+     * and two short taps close together light the phone. Started when the
+     * panel goes off, stopped when it comes on: nothing runs while it is lit.
+     *
+     * A tap: one finger down and up within TAP_MS, moving less than a tenth of
+     * the screen's width. A double tap: a second tap starting DOUBLE_MIN_MS to
+     * DOUBLE_MS after the first ended, within a fifth of the screen's width of
+     * it (Android's GestureDetector: 40 and 300 ms, 100 dp), counted when its
+     * finger lifts. The taps also reach the lock screen, as every touch on the
+     * dark phone does.
+     */
+    static final class Taps {
+        static final long TAP_MS = 300;
+        static final long DOUBLE_MIN_MS = 40;
+        static final long DOUBLE_MS = 350;
+
+        private static final Pattern TIME = Pattern.compile("\\[\\s*(\\d+)\\.(\\d+)\\]");
+        private static List<String> devices;
+        private static int maxX;
+        private static Process proc;
+        /** Which watch a line belongs to: lines of a stopped one are ignored. */
+        private static int watch;
+
+        // the gesture, on the reader's thread
+        private static final java.util.Set<Integer> fingers = new java.util.HashSet<>();
+        private static int slot;
+        private static boolean button;
+        private static boolean touching;
+        private static boolean many;
+        private static long downAt;
+        private static int x = -1, y = -1, downX, downY, moved;
+        private static long lastUpAt = -1;
+        private static int lastX, lastY;
+
+        private Taps() {}
+
+        static synchronized void start() {
+            if (proc != null) return;
+            if (devices == null) find();
+            if (devices.isEmpty()) return;
+            List<String> argv = new ArrayList<>();
+            argv.add("getevent");
+            argv.add("-lt");
+            // getevent reads one device, or every one (each line then names its device: the others are left out)
+            if (devices.size() == 1) argv.add(devices.get(0));
+            try {
+                proc = new ProcessBuilder(argv).redirectErrorStream(true).start();
+            } catch (Throwable e) {
+                say("ERROR taps " + e);
+                return;
+            }
+            final int mine = ++watch;
+            final InputStream in = proc.getInputStream();
+            reset();
+            lastUpAt = -1;
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() { read(mine, in); }
+            }, "taps");
+            t.setDaemon(true);
+            t.start();
+            if (debug) say("DEBUG taps on " + devices + " (width " + maxX + ")");
+        }
+
+        static synchronized void stop() {
+            if (proc == null) return;
+            watch++;
+            proc.destroy();
+            proc = null;
+        }
+
+        private static synchronized boolean current(int mine) { return mine == watch; }
+
+        private static void read(int mine, InputStream stream) {
+            try {
+                BufferedReader in = new BufferedReader(new InputStreamReader(stream, "UTF-8"));
+                String line;
+                while ((line = in.readLine()) != null) {
+                    if (!current(mine)) return;
+                    if (debug && !line.startsWith("[")) say("DEBUG taps: " + line.trim());
+                    if (!ours(line)) continue;
+                    if (event(line)) {
+                        handler.post(new Runnable() {
+                            @Override public void run() { if (current(mine)) doubleTapped(); }
+                        });
+                    }
+                }
+            } catch (Throwable e) {
+                // stopped
+            }
+            if (debug && current(mine)) say("DEBUG taps: getevent ended");
+        }
+
+        /** A line of one of the touchscreens (with every device read, each line names its device). */
+        static boolean ours(String line) {
+            int at = line.indexOf("/dev/input/");
+            if (at < 0) return true;
+            int end = line.indexOf(':', at);
+            return end > at && devices != null && devices.contains(line.substring(at, end));
+        }
+
+        private static void reset() {
+            fingers.clear();
+            slot = 0;
+            button = touching = many = false;
+            x = y = -1;
+        }
+
+        /** One getevent -lt line ("[  123.456789] EV_ABS ABS_MT_POSITION_X 0000021c"); true on a double tap. */
+        static boolean event(String line) {
+            Matcher m = TIME.matcher(line);
+            if (!m.find()) return false;
+            String[] w = line.substring(m.end()).trim().split("\\s+");
+            if (w.length < 3) return false;
+            if (w[0].endsWith(":")) w = java.util.Arrays.copyOfRange(w, 1, w.length);   // several devices
+            if (w.length < 3) return false;
+            long ms = Long.parseLong(m.group(1)) * 1000 + Long.parseLong((m.group(2) + "000000").substring(0, 6)) / 1000;
+            String type = w[0], code = w[1], value = w[2];
+            if (type.equals("EV_ABS")) {
+                int v = (int) Long.parseLong(value, 16);
+                if (code.equals("ABS_MT_SLOT")) slot = v;
+                else if (code.equals("ABS_MT_TRACKING_ID")) {
+                    if (v == -1) fingers.remove(slot); else fingers.add(slot);
+                } else if (code.equals("ABS_MT_POSITION_X") || code.equals("ABS_X")) x = v;
+                else if (code.equals("ABS_MT_POSITION_Y") || code.equals("ABS_Y")) y = v;
+            } else if (type.equals("EV_KEY") && code.equals("BTN_TOUCH")) {
+                button = value.equals("DOWN");
+            } else if (type.equals("EV_SYN") && code.equals("SYN_REPORT")) {
+                return report(ms);
+            }
+            return false;
+        }
+
+        /** A frame of the touchscreen's state is complete. */
+        private static boolean report(long ms) {
+            boolean now = !fingers.isEmpty() || button;
+            if (fingers.size() > 1) many = true;
+            if (now && !touching) {
+                touching = true;
+                many = fingers.size() > 1;
+                downAt = ms;
+                downX = x; downY = y; moved = 0;
+                return false;
+            }
+            if (now) {
+                if (x >= 0 && downX >= 0) moved = Math.max(moved, Math.max(Math.abs(x - downX), Math.abs(y - downY)));
+                return false;
+            }
+            if (!touching) return false;
+            touching = false;
+            boolean tap = !many && ms - downAt <= TAP_MS && (maxX <= 0 || moved <= maxX / 10);
+            if (!tap) {
+                lastUpAt = -1;
+                return false;
+            }
+            long gap = lastUpAt < 0 ? -1 : downAt - lastUpAt;
+            boolean near = maxX <= 0 || downX < 0 || lastX < 0
+                    || Math.max(Math.abs(downX - lastX), Math.abs(downY - lastY)) <= maxX / 5;
+            if (gap >= DOUBLE_MIN_MS && gap <= DOUBLE_MS && near) {
+                lastUpAt = -1;
+                return true;
+            }
+            lastUpAt = ms;
+            lastX = downX; lastY = downY;
+            return false;
+        }
+
+        /** The touchscreens, and the first one's width in its own units
+         * (getevent -lp): devices with absolute multi-touch positions marked
+         * INPUT_PROP_DIRECT, as phones' are; where none is (the emulator's are
+         * touchscreens by Android's device files), those not marked as a
+         * touchpad (INPUT_PROP_POINTER). */
+        private static void find() {
+            devices = new ArrayList<>();
+            List<String> direct = new ArrayList<>(), other = new ArrayList<>();
+            List<Integer> directWidth = new ArrayList<>(), otherWidth = new ArrayList<>();
+            try {
+                Process p = new ProcessBuilder("getevent", "-lp").redirectErrorStream(true).start();
+                BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"));
+                String line, dev = null;
+                boolean mt = false, isDirect = false, isPointer = false;
+                int width = 0;
+                Pattern max = Pattern.compile("max (\\d+)");
+                while (true) {
+                    line = in.readLine();
+                    String t = line == null ? null : line.trim();
+                    if (t == null || t.startsWith("add device")) {
+                        if (dev != null && mt) {
+                            if (isDirect) { direct.add(dev); directWidth.add(width); }
+                            else if (!isPointer) { other.add(dev); otherWidth.add(width); }
+                        }
+                        if (t == null) break;
+                        int at = t.indexOf("/dev/input/");
+                        dev = at >= 0 ? t.substring(at) : null;
+                        mt = isDirect = isPointer = false;
+                        width = 0;
+                    } else if (t.contains("ABS_MT_POSITION_X")) {
+                        mt = true;
+                        Matcher m = max.matcher(t);
+                        if (m.find()) width = Integer.parseInt(m.group(1));
+                    } else if (t.contains("INPUT_PROP_DIRECT")) {
+                        isDirect = true;
+                    } else if (t.contains("INPUT_PROP_POINTER")) {
+                        isPointer = true;
+                    }
+                }
+                p.waitFor();
+            } catch (Throwable e) {
+                say("ERROR taps " + e);
+            }
+            boolean useDirect = !direct.isEmpty();
+            devices.addAll(useDirect ? direct : other);
+            List<Integer> widths = useDirect ? directWidth : otherWidth;
+            if (!widths.isEmpty()) maxX = widths.get(0);
+            if (devices.isEmpty()) say("ERROR taps: no touchscreen");
         }
     }
 
