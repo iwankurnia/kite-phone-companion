@@ -1,5 +1,6 @@
 package org.kiteos.phone.companion;
 
+import android.annotation.SuppressLint;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -57,6 +58,9 @@ import java.util.concurrent.Executor;
  * Written in Java so this one class can be tried on its own (javac + d8 +
  * app_process) without building the companion.
  */
+// Never runs inside the app: app_process as adb's shell, where the app's hidden-API limits do not apply (the same
+// reflection scrcpy's server uses), so lint's rules for apps' private API use do not either.
+@SuppressLint({"BlockedPrivateApi", "DiscouragedPrivateApi", "SoonBlockedPrivateApi", "PrivateApi"})
 public final class ScreenBridge {
     private static final int POWER_MODE_OFF = 0;
     private static final int POWER_MODE_NORMAL = 2;
