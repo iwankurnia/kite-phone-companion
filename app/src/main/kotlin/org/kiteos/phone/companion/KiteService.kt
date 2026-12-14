@@ -49,6 +49,15 @@ import android.view.accessibility.AccessibilityEvent
  *    within OPEN_FOR_MS or LET_GO_MS after it let go (one delayed check),
  *    or with neither Wi-Fi nor the cable.
  *
+ * 6. Managed sleep (managed_sleep, asked for by the computer; owner,
+ *    2026-12-14): no KiteOS lock at all. ScreenBridge, run by the computer
+ *    as adb's shell, turns every sleep Android would take (its screen
+ *    timeout, the power button) into a locked phone with its panel off that
+ *    stays awake, so the computer's windows keep working. While it is dark
+ *    (CONNECTED dark=true) this service holds the screen on, so Android's
+ *    timeout does not put the dark phone to sleep for real; while it is lit
+ *    the phone is left to Android, exactly as without a computer.
+ *
  * No timer runs while no computer is connected; while one is, one delayed
  * check waits for the quiet spell and is moved on by each event. While
  * debugging is open with no computer, one delayed check waits to close it.
@@ -100,6 +109,11 @@ class KiteService : AccessibilityService() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 ACTION_CONNECTED -> {
+                    // managed_sleep (KiteOS Phone for Windows 1.1.2+): no
+                    // KiteOS lock; the screen held only while ScreenBridge
+                    // keeps the phone dark (dark)
+                    useManagedSleep(intent.getBooleanExtra("managed_sleep", false))
+                    darkNow = intent.getBooleanExtra("dark", false)
                     connected(
                         intent.getIntExtra("for", DEFAULT_FOR).coerceIn(30, 3600),
                         intent.getStringExtra("name") ?: "",
@@ -182,6 +196,7 @@ class KiteService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.packageName == packageName) return       // the lock itself is no activity
+        if (managedSleep) return                            // Android's own timeout decides
         lastActivity = SystemClock.elapsedRealtime()
         if (isConnected()) scheduleIdle()
     }
@@ -220,7 +235,11 @@ class KiteService : AccessibilityService() {
             AutoConnect.open(this)
         }
         handler.removeCallbacks(closeCheck)
-        if (!was) {
+        if (managedSleep) {
+            // ScreenBridge darkens the phone on connect (owner, 2026-12-14);
+            // held on only while it is dark
+            holdScreen(darkNow)
+        } else if (!was) {
             // the KiteOS lock at once when a computer connects (owner,
             // 2026-12-08: "lock phone directly on connect and release directly
             // on disconnect"); unlocked while connected, it comes back after
@@ -255,6 +274,28 @@ class KiteService : AccessibilityService() {
         } else if (!on) {
             screenLock?.let { try { if (it.isHeld) it.release() } catch (e: RuntimeException) {} }
             screenLock = null
+        }
+    }
+
+    // ------------------------------------------------------ managed sleep
+    /** ScreenBridge has the phone dark (the computer's CONNECTED dark). */
+    private var darkNow = false
+
+    /** The computer asks for managed sleep (managed_sleep) or for the KiteOS
+     * lock; it says so with every CONNECTED. */
+    private fun useManagedSleep(on: Boolean) {
+        if (on == managedSleep) return
+        managedSleep = on
+        Log.i(TAG, "managedSleep=$on")
+        if (!isConnected()) return
+        // changed while connected (a different computer took over)
+        handler.removeCallbacks(idleCheck)
+        holdScreen(false)
+        if (on) {
+            LockActivity.close()
+        } else {
+            holdScreen(true)          // the KiteOS lock comes after the quiet spell
+            scheduleIdle()
         }
     }
 
@@ -331,6 +372,12 @@ class KiteService : AccessibilityService() {
      * the lock back at once when it stops. */
     private fun mirror(on: Boolean) {
         mirroring = on
+        if (managedSleep) {
+            // no KiteOS lock to move aside; ScreenBridge locks and darkens the
+            // phone again when the computer's mirror window closes
+            Log.i(TAG, "mirroring=$on")
+            return
+        }
         if (on) {
             handler.removeCallbacks(idleCheck)
             LockActivity.close()
@@ -342,6 +389,7 @@ class KiteService : AccessibilityService() {
     }
 
     private fun checkIdle() {
+        if (managedSleep) return             // Android's own timeout, then ScreenBridge
         if (!isConnected() || LockActivity.showing || mirroring) return
         val quiet = SystemClock.elapsedRealtime() - lastActivity
         if (quiet < idleLimit()) {
@@ -405,6 +453,8 @@ class KiteService : AccessibilityService() {
 
         @Volatile var running = false
         @Volatile var mirroring = false
+        /** Managed sleep instead of the KiteOS lock (the computer's managed_sleep). */
+        @Volatile var managedSleep = false
         @Volatile private var instance: KiteService? = null
 
         /** Debugging was opened: closed again if no computer comes. */

@@ -5,3 +5,8 @@
 -keep class org.kiteos.phone.companion.ClipBridge { public static void main(java.lang.String[]); }
 -keep class android.content.IOnPrimaryClipChangedListener { *; }
 -keep class android.content.IOnPrimaryClipChangedListener$* { *; }
+
+# ScreenBridge too (managed sleep): its entry point, and the display listener
+# whose methods Android calls.
+-keep class org.kiteos.phone.companion.ScreenBridge { public static void main(java.lang.String[]); }
+-keep class org.kiteos.phone.companion.ScreenBridge$* { *; }
