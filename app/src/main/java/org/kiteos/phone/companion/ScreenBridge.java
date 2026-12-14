@@ -29,7 +29,9 @@ import java.util.concurrent.Executor;
  * Android would put it to sleep (its own screen timeout, the power button),
  * this locks it, wakes it at once and switches the panel off instead. To the
  * owner it looks asleep and locked; the computer's windows keep working. The
- * power button on the dark phone shows the lock screen as usual.
+ * power button on the dark phone shows the lock screen as usual. The app
+ * windows' own displays are kept from timing out (see KEEP), so the phone
+ * needs no screen timeout of "never" while windows are open.
  *
  * Switching the panel off without sleeping takes adb's shell (as scrcpy's
  * "turn screen off" does), so this does not run inside the companion: the
@@ -68,6 +70,9 @@ public final class ScreenBridge {
      * switched off this long after, not before. */
     private static final long SETTLE_MS = 300;
     private static final long POLL_MS = 2000;
+    /** App displays in a power group of their own are told they are in use this often (below Android's shortest
+     * screen timeout, 15 s). */
+    private static final long KEEP_AWAKE_MS = 10_000;
     private static final String SHELL = "com.android.shell";
 
     private static final PrintStream OUT = new PrintStream(new FileOutputStream(FileDescriptor.out), false);
@@ -85,11 +90,15 @@ public final class ScreenBridge {
     private static boolean listening;
     /** "debug" as the first argument: what it sees, as DEBUG lines. */
     private static boolean debug;
+    /** "debug-keep-all" (tests only): app displays in group 0 are told they are in use too, to try the call on an
+     * emulator, which puts every display in group 0. */
+    private static boolean pokeAll;
 
     private ScreenBridge() {}
 
     public static void main(String[] args) {
-        debug = args.length > 0 && args[0].equals("debug");
+        debug = args.length > 0 && args[0].startsWith("debug");
+        pokeAll = args.length > 0 && args[0].equals("debug-keep-all");
         Looper.prepareMainLooper();
         handler = new Handler(Looper.getMainLooper());
         try {
@@ -103,6 +112,7 @@ public final class ScreenBridge {
         if (!Panel.ready()) say("ERROR panel");
         listening = watchDisplay();
         if (!listening) handler.postDelayed(POLL, POLL_MS);
+        handler.post(KEEP);
         Thread reader = new Thread(new Runnable() {
             @Override public void run() { read(); }
         }, "stdin");
@@ -177,6 +187,70 @@ public final class ScreenBridge {
             if (!ending) handler.postDelayed(this, POLL_MS);
         }
     };
+
+    /**
+     * The app windows' own displays never time out (owner, 2026-12-14: the phone follows its own screen timeout,
+     * the windows on the computer keep working). On Android 14+ some phones (the Infinix HOT 60 Pro+) give each app
+     * display a power group of its own, with its own sleep timer at the phone's screen timeout: an app window left
+     * idle went black after 30 s and nothing from the shell woke it again. Telling Android every KEEP_AWAKE_MS that
+     * those displays are in use keeps them on, while the phone's own display (group 0) is left to its own timeout.
+     * Displays in group 0 are never told: that would keep the phone itself lit.
+     */
+    private static final Runnable KEEP = new Runnable() {
+        @Override public void run() {
+            keepAppDisplaysAwake();
+            if (!ending) handler.postDelayed(this, KEEP_AWAKE_MS);
+        }
+    };
+
+    private static Method userActivity;
+    private static Object power;
+    private static Method displayIds;
+    private static boolean keepTried;
+    private static final java.util.Set<Integer> KEPT = new java.util.HashSet<>();
+
+    private static void keepAppDisplaysAwake() {
+        if (displays == null || displayInfo == null) return;
+        if (!keepTried) {
+            keepTried = true;
+            try {
+                IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
+                        .getMethod("getService", String.class).invoke(null, "power");
+                power = Class.forName("android.os.IPowerManager$Stub")
+                        .getMethod("asInterface", IBinder.class).invoke(null, binder);
+                // Android 13+: userActivity(displayId, time, event, flags); before, no display groups
+                userActivity = power.getClass().getMethod("userActivity", int.class, long.class, int.class, int.class);
+            } catch (Throwable e) {
+                if (debug) say("DEBUG no per-display user activity: " + e);
+            }
+            try {
+                displayIds = displays.getClass().getMethod("getDisplayIds");
+            } catch (Throwable e) {
+                try {
+                    displayIds = displays.getClass().getMethod("getDisplayIds", boolean.class);
+                } catch (Throwable e2) {
+                    if (debug) say("DEBUG no display list: " + e2);
+                }
+            }
+        }
+        if (userActivity == null || displayIds == null) return;
+        try {
+            int[] ids = (int[]) (displayIds.getParameterTypes().length == 0
+                    ? displayIds.invoke(displays) : displayIds.invoke(displays, false));
+            for (int id : ids) {
+                if (id == Display.DEFAULT_DISPLAY) continue;
+                Object info = displayInfo.invoke(displays, id);
+                if (info == null) continue;
+                int group = info.getClass().getField("displayGroupId").getInt(info);
+                if (group == 0 && !pokeAll) continue;
+                userActivity.invoke(power, id, android.os.SystemClock.uptimeMillis(), 0, 0);
+                if (debug && KEPT.add(id)) say("DEBUG keeping display " + id + " (group " + group + ") awake");
+            }
+        } catch (Throwable e) {
+            say("ERROR keep " + e);
+            userActivity = null;              // once is enough to say so
+        }
+    }
 
     /** Display 0 changed: Android put the phone to sleep, or it came on. */
     private static void onDisplay() {
