@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import java.io.IOException
 import java.io.OutputStream
@@ -36,6 +38,9 @@ object Events {
         val (level, max) = Ringer.media(context)
         lastMedia = level to max
         send("{\"type\":\"hello\",\"ringer\":\"${Ringer.current(context)}\",\"media\":$level,\"mediaMax\":$max}")
+        // then the notifications already in the tray, to this stream only
+        // (others have them), on the main thread as the listener's own calls
+        Handler(Looper.getMainLooper()).post { PhoneNotifications.instance?.sendEarlier(out) }
         return reader
     }
 
@@ -86,20 +91,23 @@ object Events {
     fun listening(): Boolean = synchronized(streams) { streams.isNotEmpty() }
 
     fun send(line: String) {
+        synchronized(streams) { write(streams.toList(), line) }
+    }
+
+    /** To one stream only (one just opened), while it is still read. */
+    fun sendTo(target: OutputStream, line: String) {
+        synchronized(streams) { if (target in streams) write(listOf(target), line) }
+    }
+
+    private fun write(targets: List<OutputStream>, line: String) {
         val bytes = (line.replace('\n', ' ') + "\n").toByteArray(Charsets.UTF_8)
-        synchronized(streams) {
-            val gone = mutableListOf<OutputStream>()
-            for (out in streams) {
-                try {
-                    out.write(bytes)
-                    out.flush()
-                } catch (e: IOException) {
-                    gone.add(out)
-                }
-            }
-            for (out in gone) {
+        for (out in targets) {
+            try {
+                out.write(bytes)
+                out.flush()
+            } catch (e: IOException) {
                 streams.remove(out)
-                try { out.close() } catch (e: IOException) {}
+                try { out.close() } catch (e2: IOException) {}
             }
         }
     }

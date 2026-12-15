@@ -14,6 +14,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 
 /**
  * The phone's notifications on the KiteOS computer (KiteOS Phone shows them
@@ -27,6 +28,13 @@ import java.io.ByteArrayOutputStream
  * notification that comes again with the same words (a time stamp changed)
  * is not sent again.
  *
+ * Those already in the tray when the computer connects (owner, 2026-12-15)
+ * go to it too, marked "earlier", newest MAX_EARLIER of them, oldest first:
+ * KiteOS files them quietly in its notification list. They are sent when the
+ * computer opens its events stream (to that stream only), or when Android
+ * binds this listener after the stream opened (the computer allows the
+ * listener and opens the stream at about the same time).
+ *
  * With no computer reading the events (Events.listening), nothing is done.
  */
 class PhoneNotifications : NotificationListenerService() {
@@ -35,6 +43,8 @@ class PhoneNotifications : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        // the computer's stream may have opened before Android bound us
+        if (Events.listening()) sendEarlier(null)
     }
 
     override fun onListenerDisconnected() {
@@ -51,7 +61,37 @@ class PhoneNotifications : NotificationListenerService() {
             sentWords.clear()
             return
         }
-        if (!wanted(sbn, rankingMap)) return
+        val (words, doc) = describe(sbn, rankingMap) ?: return
+        if (sentWords[sbn.key] == words) return
+        sentWords[sbn.key] = words
+        Events.send(doc.toString())
+    }
+
+    /**
+     * What is in the tray now, for a computer that has just started reading
+     * (TARGET, its stream) or for every computer reading (null: this
+     * listener was only now bound). Main thread, as Android's own calls.
+     */
+    fun sendEarlier(target: OutputStream?) {
+        val active = try { activeNotifications } catch (e: Exception) { null } ?: return
+        val ranking = try { currentRanking } catch (e: Exception) { null }
+        active.sortedByDescending { it.postTime }
+            .asSequence()
+            .mapNotNull { sbn -> describe(sbn, ranking)?.let { sbn.key to it } }
+            .take(MAX_EARLIER)
+            .toList()
+            .asReversed()
+            .forEach { (key, described) ->
+                val (words, doc) = described
+                sentWords[key] = words
+                val line = doc.put("earlier", true).toString()
+                if (target != null) Events.sendTo(target, line) else Events.send(line)
+            }
+    }
+
+    /** A notification as the computer gets it, with a hash of its words; null when not wanted. */
+    private fun describe(sbn: StatusBarNotification, rankingMap: RankingMap?): Pair<Int, JSONObject>? {
+        if (!wanted(sbn, rankingMap)) return null
         val extras = sbn.notification.extras
         val title = text(extras, Notification.EXTRA_CONVERSATION_TITLE)
             ?: text(extras, Notification.EXTRA_TITLE_BIG)
@@ -59,10 +99,8 @@ class PhoneNotifications : NotificationListenerService() {
         val body = lastMessage(extras)
             ?: text(extras, Notification.EXTRA_BIG_TEXT)
             ?: text(extras, Notification.EXTRA_TEXT) ?: ""
-        if (title.isBlank() && body.isBlank()) return
+        if (title.isBlank() && body.isBlank()) return null
         val words = (title + "\u0000" + body).hashCode()
-        if (sentWords[sbn.key] == words) return
-        sentWords[sbn.key] = words
         val doc = JSONObject()
             .put("type", "posted")
             .put("key", sbn.key)
@@ -73,7 +111,7 @@ class PhoneNotifications : NotificationListenerService() {
             .put("when", sbn.postTime)
             .put("actions", actions(sbn.notification))
         picture(sbn.notification)?.let { doc.put("picture", it) }
-        Events.send(doc.toString())
+        return words to doc
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap?, reason: Int) {
@@ -173,6 +211,7 @@ class PhoneNotifications : NotificationListenerService() {
         const val MAX_TEXT = 1000
         const val MAX_ACTIONS = 3
         const val PICTURE = 96
+        const val MAX_EARLIER = 24        // those already in the tray, sent when a computer connects
         val SKIP_CATEGORIES = setOf(
             Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS,
             Notification.CATEGORY_SERVICE, Notification.CATEGORY_CALL,
